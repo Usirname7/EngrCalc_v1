@@ -8,6 +8,7 @@ void main() {
       expect(MathEngine.number('7/8'), closeTo(.875, 1e-9));
       expect(MathEngine.number('3 1/2'), 3.5);
       expect(MathEngine.number('-3 1/2'), -3.5);
+      expect(MathEngine.number('-0 1/2'), -0.5);
     });
 
     test('parses feet and inches in common formats', () {
@@ -15,6 +16,7 @@ void main() {
       expect(MathEngine.number('5 ft 3 in'), 63);
       expect(MathEngine.number("5' 3 1/2\""), 63.5);
       expect(MathEngine.number('12 in'), 12);
+      expect(MathEngine.number(MathEngine.feetInches(-6)), -6);
       expect(MathEngine.number('−2.5'), -2.5);
     });
 
@@ -27,13 +29,14 @@ void main() {
 
   group('formatting and conversions', () {
     test('formats feet and inches with reduced fractions', () {
-      expect(MathEngine.feetInches(63.5), "5' 3 1/2\""); 
+      expect(MathEngine.feetInches(63.5), "5' 3 1/2\"");
       expect(MathEngine.feetInches(12), "1' 0\"");
       expect(MathEngine.feetInches(-6), "-0' 6\"");
     });
 
     test('converts between supported length units', () {
       expect(MathEngine.length(1, 'ft', 'in'), 12);
+      expect(MathEngine.length(1, 'in', 'mm'), closeTo(25.4, 1e-12));
       expect(MathEngine.length(1, 'm', 'cm'), closeTo(100, 1e-8));
       expect(MathEngine.length(1, 'yd', 'ft'), closeTo(3, 1e-8));
     });
@@ -58,8 +61,14 @@ void main() {
     });
 
     test('both division operations reject zero', () {
-      expect(() => MathEngine.calculateMeasurement(24, 0, '÷ number'), throwsFormatException);
-      expect(() => MathEngine.calculateMeasurement(24, 0, '÷ dimension'), throwsFormatException);
+      expect(
+        () => MathEngine.calculateMeasurement(24, 0, '÷ number'),
+        throwsFormatException,
+      );
+      expect(
+        () => MathEngine.calculateMeasurement(24, 0, '÷ dimension'),
+        throwsFormatException,
+      );
     });
   });
 
@@ -74,7 +83,10 @@ void main() {
     });
 
     test('cylinder volume uses pi times radius squared times length', () {
-      expect(MathEngine.cylinderVolume(2, 10), closeTo(10 * 3.141592653589793, 1e-9));
+      expect(
+        MathEngine.cylinderVolume(2, 10),
+        closeTo(10 * 3.141592653589793, 1e-9),
+      );
     });
 
     test('Ohm law and electrical power', () {
