@@ -166,9 +166,9 @@ class _EstimateFormState extends State<EstimateForm> {
                       if (yes == true && mounted) {
                         try {
                           await Projects.putDetails(widget.project, {});
-                          if (mounted) Navigator.pop(context);
+                          if (context.mounted) Navigator.pop(context);
                         } catch (_) {
-                          if (mounted) {
+                          if (context.mounted) {
                             notify(context, 'Could not clear details');
                           }
                         }

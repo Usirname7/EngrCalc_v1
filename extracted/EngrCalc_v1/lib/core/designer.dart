@@ -121,8 +121,9 @@ class RoomPlan {
         tiled =
             selected.fold<double>(0, (sum, k) => sum + side(k) * tileHeight);
     for (final r in data['openings']) {
-      if (data['openFront'] == true && r['wall'] == 'C')
+      if (data['openFront'] == true && r['wall'] == 'C') {
         throw const FormatException('Move the opening off the open front C.');
+      }
       final hole = (
         wall: r['wall'] as String,
         type: r['type'] as String,
