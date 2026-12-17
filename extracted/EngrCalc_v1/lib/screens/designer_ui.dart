@@ -50,35 +50,45 @@ class _DesignerState extends State<DesignerPage> {
     final m = source ?? data;
     return Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
-        child: TextFormField(
-            key: ValueKey((m, key)),
-            initialValue: m[key] ?? '',
-            maxLength: limit,
-            inputFormatters: key.endsWith('Price')
-                ? [
-                    TextInputFormatter.withFunction((old, next) =>
-                        RegExp(r'^\d{0,8}(\.\d{0,2})?$').hasMatch(next.text)
-                            ? next
-                            : old)
-                  ]
-                : null,
-            textInputAction: TextInputAction.next,
-            decoration: InputDecoration(
-                labelText: label,
-                suffixText: suffix,
-                counterText: '',
-                border: const OutlineInputBorder()),
-            onChanged: (v) => setState(() => m[key] =
-                key.endsWith('Price') && v.startsWith('.')
-                    ? '0$v'
-                    : v.trim())));
+        child: captionedInput(
+            context,
+            suffix == null ? label : '$label ($suffix)',
+            TextFormField(
+                key: ValueKey((m, key)),
+                initialValue: m[key] ?? '',
+                maxLength: limit,
+                inputFormatters: key.endsWith('Price')
+                    ? [
+                        TextInputFormatter.withFunction((old, next) =>
+                            RegExp(r'^\d{0,8}(\.\d{0,2})?$').hasMatch(next.text)
+                                ? next
+                                : old)
+                      ]
+                    : null,
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(
+                    counterText: '', border: const OutlineInputBorder()),
+                onChanged: (v) => setState(() => m[key] =
+                    key.endsWith('Price') && v.startsWith('.')
+                        ? '0$v'
+                        : v.trim()))));
   }
 
-  Widget pair(Widget a, Widget b) => Row(children: [
-        Expanded(child: a),
-        const SizedBox(width: 10),
-        Expanded(child: b)
-      ]);
+  Widget pair(Widget first, Widget second) =>
+      LayoutBuilder(builder: (context, constraints) {
+        final inline =
+            constraints.maxWidth >= MediaQuery.textScalerOf(context).scale(285);
+        return Flex(
+          direction: inline ? Axis.horizontal : Axis.vertical,
+          crossAxisAlignment:
+              inline ? CrossAxisAlignment.start : CrossAxisAlignment.stretch,
+          children: [
+            Flexible(flex: inline ? 1 : 0, child: first),
+            const SizedBox(width: 10, height: 4),
+            Flexible(flex: inline ? 1 : 0, child: second),
+          ],
+        );
+      });
   Widget toggle(String key, String label) => SwitchListTile(
       contentPadding: EdgeInsets.zero,
       title: Text(label),

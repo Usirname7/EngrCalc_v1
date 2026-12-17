@@ -219,20 +219,66 @@ bool matches(String haystack, String query) => query
     .split(RegExp(r'\s+'))
     .every(haystack.toLowerCase().contains);
 
+// Keep calculation keys stable: only the display spelling changes.
+String unitLabel(String unit) => unit == 'US gpm' ? 'US GPM' : unit;
+
+double _labelWidth(BuildContext context, String text, TextStyle? style) {
+  final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1)
+    ..layout();
+  final width = painter.width.ceilToDouble();
+  painter.dispose();
+  return width;
+}
+
+double _pickerWidth(
+        BuildContext context, String label, Iterable<String> values) =>
+    [label, ...values.map(unitLabel)]
+        .map((text) =>
+            _labelWidth(context, text, Theme.of(context).textTheme.titleMedium))
+        .fold(0.0, (a, b) => a > b ? a : b) +
+    64; // Outline padding, arrow and room for the focus border.
+
+/// A caption outside the input can wrap without shrinking or hiding its unit.
+Widget captionedInput(BuildContext context, String caption, Widget input) =>
+    Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text(caption, style: Theme.of(context).textTheme.labelLarge),
+      const SizedBox(height: 4),
+      Semantics(label: caption, child: input),
+    ]);
+
 Widget picker(String label, String value, Iterable<String> values,
-        ValueChanged<String> select) =>
-    DropdownButtonFormField<String>(
-        key: ValueKey('$label:$value'),
-        initialValue: value,
-        isExpanded: true,
-        decoration: InputDecoration(
-            labelText: label, border: const OutlineInputBorder()),
-        items: [
-          for (final s in values) DropdownMenuItem(value: s, child: Text(s))
-        ],
-        onChanged: (v) {
-          if (v != null) select(v);
-        });
+    ValueChanged<String> select) {
+  final options = values.toList(growable: false);
+  return DropdownButtonFormField<String>(
+      key: ValueKey('$label:$value'),
+      initialValue: value,
+      isExpanded: true,
+      isDense: false,
+      itemHeight: null,
+      decoration:
+          InputDecoration(labelText: label, border: const OutlineInputBorder()),
+      selectedItemBuilder: (_) => [
+            for (final option in options)
+              Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(unitLabel(option)))
+          ],
+      items: [
+        for (final option in options)
+          DropdownMenuItem(
+              value: option,
+              child: Text(option == 'US gpm'
+                  ? 'US GPM (US gallons per minute)'
+                  : unitLabel(option)))
+      ],
+      onChanged: (v) {
+        if (v != null) select(v);
+      });
+}
 
 class ConvertPage extends StatefulWidget {
   final Draft? draft;
@@ -262,7 +308,7 @@ class _ConvertState extends State<ConvertPage> {
       final source = readNumber(value.text, from);
       final output = convert(kind, source, from, to);
       results = {
-        '$kind • $to': '${fmt(output)} $to',
+        '$kind • ${unitLabel(to)}': '${fmt(output)} ${unitLabel(to)}',
         if (kind == 'Length')
           'Tape':
               tape(convert(kind, source, from, 'in'), denominator: precision)
@@ -282,32 +328,48 @@ class _ConvertState extends State<ConvertPage> {
                 value.text = '1';
               })),
       const SizedBox(height: 16),
+      Text('Value in ${unitLabel(from)}'),
+      const SizedBox(height: 4),
       TextField(
           controller: value,
           onChanged: (_) => setState(() {}),
           decoration: InputDecoration(
-              labelText: 'Value in $from',
+              hintText: 'Enter value',
+              helperMaxLines: 3,
+              errorMaxLines: 3,
               border: const OutlineInputBorder(),
               helperText: kind == 'Length'
                   ? 'Also accepts 5′ 3 1/2″'
                   : 'Decimal or fraction',
               errorText: error)),
       const SizedBox(height: 16),
-      Row(children: [
-        Expanded(
-            child:
-                picker('From', from, choices, (s) => setState(() => from = s))),
-        IconButton(
+      LayoutBuilder(builder: (context, constraints) {
+        final sideWidth = _pickerWidth(context, 'From', choices);
+        final inline = constraints.maxWidth >= sideWidth * 2 + 56;
+        final fromPicker =
+            picker('From', from, choices, (s) => setState(() => from = s));
+        final toPicker =
+            picker('To', to, choices, (s) => setState(() => to = s));
+        final swap = IconButton(
             tooltip: 'Swap units',
-            icon: const Icon(Icons.swap_horiz),
+            icon: Icon(inline ? Icons.swap_horiz : Icons.swap_vert),
             onPressed: () => setState(() {
                   final previous = from;
                   from = to;
                   to = previous;
-                })),
-        Expanded(
-            child: picker('To', to, choices, (s) => setState(() => to = s)))
-      ]),
+                }));
+        return inline
+            ? Row(children: [
+                Expanded(child: fromPicker),
+                swap,
+                Expanded(child: toPicker),
+              ])
+            : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                fromPicker,
+                Align(alignment: AlignmentDirectional.centerEnd, child: swap),
+                toPicker,
+              ]);
+      }),
       if (kind == 'Length')
         Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
@@ -350,6 +412,54 @@ class _WorksheetState extends State<Worksheet> {
       List<String>.from(widget.draft?['units'] ?? fields.map((e) => e.unit));
   late final values = List<String>.from(
       widget.draft?['values'] ?? fields.map((e) => e.initial));
+  Widget _field(BuildContext context, int i) {
+    final field = fields[i];
+    final hasPicker = field.options.length > 1;
+    final caption =
+        hasPicker ? field.label : '${field.label} (${unitLabel(selected[i])})';
+    return LayoutBuilder(builder: (context, constraints) {
+      final scale = MediaQuery.textScalerOf(context);
+      final unitWidth =
+          hasPicker ? _pickerWidth(context, 'Unit', field.options) : 0.0;
+      final inline = hasPicker &&
+          constraints.maxWidth >= unitWidth + scale.scale(128) + 12;
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(caption, style: Theme.of(context).textTheme.labelLarge),
+        const SizedBox(height: 4),
+        Flex(
+          direction: inline ? Axis.horizontal : Axis.vertical,
+          crossAxisAlignment:
+              inline ? CrossAxisAlignment.center : CrossAxisAlignment.stretch,
+          children: [
+            Flexible(
+              flex: inline ? 1 : 0,
+              child: Semantics(
+                label: caption,
+                child: TextFormField(
+                  initialValue: values[i],
+                  onChanged: (v) => setState(() => values[i] = v),
+                  textInputAction: i == fields.length - 1
+                      ? TextInputAction.done
+                      : TextInputAction.next,
+                  decoration:
+                      const InputDecoration(border: OutlineInputBorder()),
+                ),
+              ),
+            ),
+            if (hasPicker) ...[
+              const SizedBox(width: 12, height: 12),
+              SizedBox(
+                width: inline ? unitWidth : null,
+                child: picker('Unit', selected[i], field.options,
+                    (v) => setState(() => selected[i] = v)),
+              ),
+            ],
+          ],
+        ),
+      ]);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     Results result = {};
@@ -371,29 +481,7 @@ class _WorksheetState extends State<Worksheet> {
                 'Enter decimals, fractions or tape marks like 5′ 3 1/2″.')),
       for (int i = 0; i < fields.length; i++)
         Padding(
-            padding: const EdgeInsets.only(top: 16),
-            child: Row(children: [
-              Expanded(
-                  child: TextFormField(
-                      initialValue: values[i],
-                      onChanged: (v) => setState(() => values[i] = v),
-                      textInputAction: i == fields.length - 1
-                          ? TextInputAction.done
-                          : TextInputAction.next,
-                      decoration: InputDecoration(
-                          labelText: fields[i].label,
-                          suffixText: fields[i].options.length == 1
-                              ? selected[i]
-                              : null,
-                          border: const OutlineInputBorder()))),
-              if (fields[i].options.length > 1) ...[
-                const SizedBox(width: 8),
-                SizedBox(
-                    width: 105,
-                    child: picker('Unit', selected[i], fields[i].options,
-                        (v) => setState(() => selected[i] = v)))
-              ]
-            ])),
+            padding: const EdgeInsets.only(top: 16), child: _field(context, i)),
       if (error != null)
         Padding(
             padding: const EdgeInsets.all(12),

@@ -49,11 +49,14 @@ class _MixedState extends State<MixedCuts> {
           'Stock ${index + 1} ($unit): $pieces • ${fmt(b.remaining)} left');
     }
     Widget input(String value, String label, ValueChanged<String> set) =>
-        TextFormField(
-            initialValue: value,
-            onChanged: (s) => setState(() => set(s)),
-            decoration: InputDecoration(
-                labelText: label, border: const OutlineInputBorder()));
+        captionedInput(
+            context,
+            label,
+            TextFormField(
+                initialValue: value,
+                onChanged: (s) => setState(() => set(s)),
+                decoration:
+                    const InputDecoration(border: OutlineInputBorder())));
     return ListView.builder(
         padding: const EdgeInsets.all(16),
         itemCount: boards.length + 1,
@@ -100,30 +103,38 @@ class _MixedState extends State<MixedCuts> {
                           unit = v;
                         })),
                 const SizedBox(height: 12),
-                Row(key: ValueKey(unit), children: [
-                  Expanded(
-                      child: input(stock, 'Stock length', (s) => stock = s)),
-                  const SizedBox(width: 8),
-                  Expanded(child: input(kerf, 'Blade kerf', (s) => kerf = s))
-                ]),
+                Row(
+                    key: ValueKey(unit),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                          child:
+                              input(stock, 'Stock length', (s) => stock = s)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                          child: input(kerf, 'Blade kerf', (s) => kerf = s))
+                    ]),
                 for (final r in rows)
                   Padding(
                       key: ValueKey((unit, r)),
                       padding: const EdgeInsets.only(top: 12),
-                      child: Row(children: [
-                        Expanded(
-                            flex: 2,
-                            child:
-                                input(r[0], 'Length ($unit)', (s) => r[0] = s)),
-                        const SizedBox(width: 8),
-                        Expanded(child: input(r[1], 'Qty', (s) => r[1] = s)),
-                        IconButton(
-                            tooltip: 'Remove cut',
-                            onPressed: rows.length == 1
-                                ? null
-                                : () => setState(() => rows.remove(r)),
-                            icon: const Icon(Icons.remove_circle_outline))
-                      ])),
+                      child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                                flex: 2,
+                                child: input(
+                                    r[0], 'Length ($unit)', (s) => r[0] = s)),
+                            const SizedBox(width: 8),
+                            Expanded(
+                                child: input(r[1], 'Qty', (s) => r[1] = s)),
+                            IconButton(
+                                tooltip: 'Remove cut',
+                                onPressed: rows.length == 1
+                                    ? null
+                                    : () => setState(() => rows.remove(r)),
+                                icon: const Icon(Icons.remove_circle_outline))
+                          ])),
                 TextButton.icon(
                     onPressed: rows.length >= 100
                         ? null

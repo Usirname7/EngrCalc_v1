@@ -212,84 +212,82 @@ class _CalcPageState extends State<CalcPage> {
         ),
         child: child,
       );
-  Widget input(int i) => Expanded(
-        child: GestureDetector(
-          key: ValueKey('operand-$i'),
-          onTap: () => setState(() => active = i),
-          child: panel(
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(i == 0 ? Icons.straighten : Icons.swap_horiz,
-                        size: 19),
-                    const SizedBox(width: 5),
-                    Text(
-                      i == 1 && scalar ? 'Number' : 'Length',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 17,
-                      ),
-                    ),
-                  ],
-                ),
-                SizedBox(
-                  height: 58,
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
+  Widget input(int i) => GestureDetector(
+        key: ValueKey('operand-$i'),
+        onTap: () => setState(() => active = i),
+        child: panel(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(i == 0 ? Icons.straighten : Icons.swap_horiz, size: 19),
+                  const SizedBox(width: 5),
+                  Flexible(
                       child: Text(
-                        values[i].isEmpty ? '0' : values[i],
-                        style: const TextStyle(
-                          fontSize: 42,
-                          fontWeight: FontWeight.bold,
-                        ),
+                    i == 1 && scalar ? 'Number' : 'Length',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 17,
+                    ),
+                  )),
+                ],
+              ),
+              SizedBox(
+                height: 58,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      values[i].isEmpty ? '0' : values[i],
+                      style: const TextStyle(
+                        fontSize: 42,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
                   ),
                 ),
-                if (i != 1 || !scalar)
-                  Wrap(
-                    spacing: 3,
-                    runSpacing: 4,
-                    children: units
-                        .map(
-                          (u) => GestureDetector(
-                            onTap: () => setState(() {
-                              active = i;
-                              selectedUnits[i] = u;
-                              invalidate();
-                            }),
-                            child: Container(
-                              key: ValueKey('unit-$i-$u'),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                color: selectedUnits[i] == u
-                                    ? const Color(0xff155c89)
-                                    : navy,
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: selectedUnits[i] == u
-                                      ? cyan
-                                      : const Color(0xff557398),
-                                ),
-                              ),
-                              child:
-                                  Text(u, style: const TextStyle(fontSize: 12)),
+              ),
+              if (i != 1 || !scalar)
+                Wrap(
+                  spacing: 3,
+                  runSpacing: 4,
+                  children: units
+                      .map(
+                        (u) => GestureDetector(
+                          onTap: () => setState(() {
+                            active = i;
+                            selectedUnits[i] = u;
+                            invalidate();
+                          }),
+                          child: Container(
+                            key: ValueKey('unit-$i-$u'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 6,
                             ),
+                            decoration: BoxDecoration(
+                              color: selectedUnits[i] == u
+                                  ? const Color(0xff155c89)
+                                  : navy,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: selectedUnits[i] == u
+                                    ? cyan
+                                    : const Color(0xff557398),
+                              ),
+                            ),
+                            child:
+                                Text(u, style: const TextStyle(fontSize: 12)),
                           ),
-                        )
-                        .toList(),
-                  ),
-              ],
-            ),
-            glow: active == i,
+                        ),
+                      )
+                      .toList(),
+                ),
+            ],
           ),
+          glow: active == i,
         ),
       );
   Widget key(
@@ -319,18 +317,24 @@ class _CalcPageState extends State<CalcPage> {
               key: ValueKey('key-$label'),
               onTap: tap,
               child: Center(
-                child: Text(
-                  label,
-                  style: const TextStyle(
-                      fontSize: 25, fontWeight: FontWeight.w600),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    style: const TextStyle(
+                        fontSize: 25, fontWeight: FontWeight.w600),
+                  ),
                 ),
               ),
             ),
           ),
         ),
       );
+  double get keyRowHeight =>
+      (MediaQuery.textScalerOf(context).scale(25) * 1.25 + 12)
+          .clamp(53.0, double.infinity);
   Widget row(List<Widget> children) =>
-      SizedBox(height: 53, child: Row(children: children));
+      SizedBox(height: keyRowHeight, child: Row(children: children));
   Widget tool(IconData icon, String label, VoidCallback tap) => Expanded(
         child: InkWell(
           onTap: tap,
@@ -433,38 +437,57 @@ class _CalcPageState extends State<CalcPage> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [input(0), const SizedBox(width: 8), input(1)],
-                    ),
+                    LayoutBuilder(builder: (context, constraints) {
+                      final inline = constraints.maxWidth >=
+                          MediaQuery.textScalerOf(context).scale(232);
+                      return Flex(
+                        direction: inline ? Axis.horizontal : Axis.vertical,
+                        crossAxisAlignment: inline
+                            ? CrossAxisAlignment.start
+                            : CrossAxisAlignment.stretch,
+                        children: [
+                          Flexible(flex: inline ? 1 : 0, child: input(0)),
+                          const SizedBox(width: 8, height: 8),
+                          Flexible(flex: inline ? 1 : 0, child: input(1)),
+                        ],
+                      );
+                    }),
                     const SizedBox(height: 10),
                     panel(
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            children: [
-                              const Icon(
-                                Icons.check_circle,
-                                color: Colors.greenAccent,
-                              ),
-                              const SizedBox(width: 6),
-                              const Text(
-                                'Result',
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              const Spacer(),
-                              TextButton(
-                                onPressed: () =>
-                                    setState(() => fractional = !fractional),
-                                child:
-                                    Text(fractional ? 'Fraction' : 'Decimal'),
-                              ),
-                            ],
-                          ),
+                          LayoutBuilder(builder: (context, constraints) {
+                            final inline = constraints.maxWidth >=
+                                MediaQuery.textScalerOf(context).scale(252);
+                            final resultLabel = Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.check_circle,
+                                    color: Colors.greenAccent),
+                                const SizedBox(width: 6),
+                                const Flexible(
+                                    child: Text('Result',
+                                        style: TextStyle(
+                                            fontSize: 18,
+                                            fontWeight: FontWeight.bold))),
+                              ],
+                            );
+                            final format = TextButton(
+                              onPressed: () =>
+                                  setState(() => fractional = !fractional),
+                              child: Text(fractional ? 'Fraction' : 'Decimal'),
+                            );
+                            return inline
+                                ? Row(children: [
+                                    Expanded(child: resultLabel),
+                                    format
+                                  ])
+                                : Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [resultLabel, format]);
+                          }),
                           FittedBox(
                             fit: BoxFit.scaleDown,
                             child: Text(
@@ -482,46 +505,56 @@ class _CalcPageState extends State<CalcPage> {
                             ),
                           ),
                           const Divider(),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  answer != null && !area && !ratio
-                                      ? MathEngine.feetInches(answer!)
-                                      : area
-                                          ? 'Area'
-                                          : ratio
-                                              ? 'Unitless ratio'
-                                              : 'Feet & Inches',
-                                  style: const TextStyle(
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.bold,
+                          LayoutBuilder(builder: (context, constraints) {
+                            final inline = constraints.maxWidth >=
+                                MediaQuery.textScalerOf(context).scale(252);
+                            return Flex(
+                              direction:
+                                  inline ? Axis.horizontal : Axis.vertical,
+                              crossAxisAlignment: inline
+                                  ? CrossAxisAlignment.center
+                                  : CrossAxisAlignment.start,
+                              children: [
+                                Flexible(
+                                  flex: inline ? 1 : 0,
+                                  child: Text(
+                                    answer != null && !area && !ratio
+                                        ? MathEngine.feetInches(answer!)
+                                        : area
+                                            ? 'Area'
+                                            : ratio
+                                                ? 'Unitless ratio'
+                                                : 'Feet & Inches',
+                                    style: const TextStyle(
+                                      fontSize: 22,
+                                      fontWeight: FontWeight.bold,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              if (!ratio)
-                                PopupMenuButton<String>(
-                                  tooltip: 'Convert result',
-                                  onSelected: (u) => setState(() {
-                                    outputUnit = u;
-                                    fractional = false;
-                                  }),
-                                  itemBuilder: (_) => units
-                                      .map(
-                                        (u) => PopupMenuItem(
-                                          key: ValueKey('result-unit-$u'),
-                                          value: u,
-                                          child: Text(u),
-                                        ),
-                                      )
-                                      .toList(),
-                                  child: const Padding(
-                                    padding: EdgeInsets.all(8),
-                                    child: Text('⇄ Convert'),
+                                if (!ratio)
+                                  PopupMenuButton<String>(
+                                    tooltip: 'Convert result',
+                                    onSelected: (u) => setState(() {
+                                      outputUnit = u;
+                                      fractional = false;
+                                    }),
+                                    itemBuilder: (_) => units
+                                        .map(
+                                          (u) => PopupMenuItem(
+                                            key: ValueKey('result-unit-$u'),
+                                            value: u,
+                                            child: Text(u),
+                                          ),
+                                        )
+                                        .toList(),
+                                    child: const Padding(
+                                      padding: EdgeInsets.all(8),
+                                      child: Text('⇄ Convert'),
+                                    ),
                                   ),
-                                ),
-                            ],
-                          ),
+                              ],
+                            );
+                          }),
                         ],
                       ),
                       glow: true,
@@ -577,7 +610,7 @@ class _CalcPageState extends State<CalcPage> {
                         ),
                         SizedBox(
                           width: 65,
-                          height: 212,
+                          height: keyRowHeight * 4,
                           child: Column(
                             children: [key('=', calculate, orange: true)],
                           ),
