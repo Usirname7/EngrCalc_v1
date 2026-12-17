@@ -183,7 +183,10 @@ class _JobState extends State<JobPage> {
   }
 
   Future<void> reopen(Draft d) async {
-    if (d['mixed'] == true) {
+    if (d['design'] != null) {
+      await showPage(context, 'Project Designer',
+          DesignerPage(project: widget.name, existing: d));
+    } else if (d['mixed'] == true) {
       await showPage(context, 'Mixed cuts', MixedCuts(draft: d));
     } else if (d['kind'] != null) {
       await showPage(context, 'Convert', ConvertPage(draft: d));
@@ -210,7 +213,9 @@ class _JobState extends State<JobPage> {
         context: context,
         builder: (ctx) => AlertDialog(
                 title: const Text('Remove from project?'),
-                content: Text(d['title']),
+                content: Text(d['design'] == null
+                    ? d['title']
+                    : 'Remove this room and all its generated shopping items?'),
                 actions: [
                   TextButton(
                       onPressed: () => Navigator.pop(ctx),
@@ -221,7 +226,11 @@ class _JobState extends State<JobPage> {
                 ]));
     if (yes != true) return;
     try {
-      await Projects.remove(d['id']);
+      if (d['design'] != null) {
+        await Projects.deleteRoom(widget.name, d['id']);
+      } else {
+        await Projects.remove(d['id']);
+      }
       reload();
     } catch (_) {
       if (mounted) notify(context, 'Could not remove item');
@@ -236,15 +245,18 @@ class _JobState extends State<JobPage> {
 
   Future<void> export(Estimate job, bool share) async {
     try {
-      final bytes = await estimatePdf(job);
+      final named = await chooseCopy(context);
+      if (!mounted || named == null) return;
+      final details = named ? await editDetails(context, widget.name) : null;
+      if (!mounted || (named && details == null)) return;
+      final bytes = await estimatePdf(job, details: details);
+      final outputName = named ? filename(job.name) : 'Estimate.pdf';
       if (!mounted) return;
       if (share) {
-        await Printing.sharePdf(bytes: bytes, filename: filename(job.name));
+        await Printing.sharePdf(bytes: bytes, filename: outputName);
       } else {
         await Printing.layoutPdf(
-            name: filename(job.name),
-            onLayout: (_) => bytes,
-            dynamicLayout: false);
+            name: outputName, onLayout: (_) => bytes, dynamicLayout: false);
       }
     } catch (_) {
       if (mounted) notify(context, 'Could not open PDF. Try sharing instead.');
@@ -312,6 +324,14 @@ class _JobState extends State<JobPage> {
                                 'USD • Before taxes and fees${job.missing > 0 ? " • ${job.missing} unpriced" : ""}',
                                 style: const TextStyle(color: Colors.white70))
                           ]))),
+              FilledButton.icon(
+                  onPressed: () async {
+                    await showPage(context, 'Project Designer',
+                        DesignerPage(project: widget.name));
+                    reload();
+                  },
+                  icon: const Icon(Icons.design_services_outlined),
+                  label: const Text('Design a room')),
               Wrap(spacing: 8, children: [
                 FilledButton.tonalIcon(
                     onPressed: () => edit(false),
@@ -368,11 +388,16 @@ class _JobState extends State<JobPage> {
                         title: Text(d['title']),
                         subtitle: Text(
                             '${fmt(d["amount"])} ${d["unit"]} • ${d["unpriced"] ? "Price pending" : money(subtotal(d))}'),
-                        trailing: IconButton(
-                            tooltip: 'Remove item',
-                            icon: const Icon(Icons.delete_outline),
-                            onPressed: () => remove(d)),
-                        onTap: () => edit(labor, d))
+                        trailing: d['roomId'] != null
+                            ? const Icon(Icons.design_services_outlined)
+                            : IconButton(
+                                tooltip: 'Remove item',
+                                icon: const Icon(Icons.delete_outline),
+                                onPressed: () => remove(d)),
+                        onTap: () => d['roomId'] != null
+                            ? reopen(job.calculations
+                                .firstWhere((r) => r['id'] == d['roomId']))
+                            : edit(labor, d))
                 ],
               if (job.calculations.isNotEmpty)
                 Padding(
@@ -389,10 +414,16 @@ class _JobState extends State<JobPage> {
                           tooltip: 'Remove calculation',
                           icon: const Icon(Icons.delete_outline),
                           onPressed: () => remove(d))),
-                  TextButton.icon(
-                      onPressed: () => fromResult(d),
-                      icon: const Icon(Icons.add_shopping_cart),
-                      label: const Text('Use result in shopping list'))
+                  if (d['design'] != null)
+                    TextButton.icon(
+                        onPressed: () => reopen(d),
+                        icon: const Icon(Icons.edit_outlined),
+                        label: const Text('Edit room & quantities'))
+                  else
+                    TextButton.icon(
+                        onPressed: () => fromResult(d),
+                        icon: const Icon(Icons.add_shopping_cart),
+                        label: const Text('Use result in shopping list'))
                 ]))
             ]);
       });

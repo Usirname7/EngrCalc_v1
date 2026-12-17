@@ -34,8 +34,9 @@ jobs:
         run: |
           rm -rf android
           flutter create --platforms=android --org com.engrcalc --project-name engr_calc_v1 .
-          sed -i 's/android:label="engr_calc_v1"/android:label="EngrCalc Jobs"/' android/app/src/main/AndroidManifest.xml
-          sed -i '/applicationId = /a\        applicationIdSuffix = ".jobs"' android/app/build.gradle.kts
+          sed -i 's/android:label="engr_calc_v1"/android:label="EngrCalc Designer"/' android/app/src/main/AndroidManifest.xml
+          sed -i '/applicationId = /a\        applicationIdSuffix = ".designer"' android/app/build.gradle.kts
+          sed -i '/<application$/a\        android:allowBackup="false"' android/app/src/main/AndroidManifest.xml
           rm -f test/widget_test.dart
       - name: Resolve dependencies
         working-directory: extracted/EngrCalc_v1

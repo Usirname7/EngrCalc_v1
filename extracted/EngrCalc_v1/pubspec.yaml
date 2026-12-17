@@ -1,10 +1,11 @@
 name: engr_calc_v1
 description: Offline-first engineering and construction calculator
 publish_to: none
-version: 1.1.0+2
+version: 1.2.0+3
 environment:
   sdk: '>=3.3.0 <4.0.0'
 dependencies:
+  file_selector: ^1.1.0
   pdf: ^3.13.1
   printing: ^5.15.1
   sqflite: ^2.4.1

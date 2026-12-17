@@ -1,3 +1,6 @@
+import 'dart:ui' as ui;
+import 'package:file_selector/file_selector.dart';
+import '../core/designer.dart';
 import 'dart:convert';
 import 'dart:io' show gzip;
 import 'dart:math' as math;
@@ -12,6 +15,8 @@ import '../services/local_data.dart';
 import '../services/projects.dart';
 
 part 'project_ui.dart';
+part 'estimate_ui.dart';
+part 'designer_ui.dart';
 part 'plans.dart';
 part 'steel.dart';
 
@@ -88,6 +93,21 @@ class _ToolsState extends State<ToolsPage> {
     return ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
         children: [
+          if (trade == 'All' &&
+              matches(
+                  'project designer room bathroom shower tile estimate window door',
+                  query))
+            Card(
+                color: const Color(0xff123957),
+                child: ListTile(
+                    textColor: Colors.white,
+                    iconColor: Colors.white,
+                    leading: const Icon(Icons.design_services_outlined),
+                    title: const Text('Project Designer'),
+                    subtitle: const Text('Rooms, openings and shopping lists'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => showPage(context, 'Project Designer',
+                        DesignerPage(project: _JobScope.of(context))))),
           Row(children: [
             Expanded(
                 child: FilledButton.icon(
@@ -174,7 +194,7 @@ class _ToolsState extends State<ToolsPage> {
           if (found.isEmpty &&
               conversions.isEmpty &&
               !matches(
-                  "mixed cuts board saw kerf stock optimizer carpentry steel profiles beam shapes structural AISC HSS pipe material weight catalog bars tubing",
+                  "mixed cuts board saw kerf stock optimizer carpentry steel profiles beam shapes structural AISC HSS pipe material weight catalog bars tubing project designer room bathroom shower tile estimate window door",
                   query))
             const Text('No tools match. Try another trade or search.'),
           for (final t in found)
