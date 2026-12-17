@@ -1,16 +1,42 @@
+import 'dart:convert';
+import 'dart:io' show gzip;
+import 'dart:math' as math;
+import 'package:flutter/foundation.dart' show compute;
+import 'package:printing/printing.dart';
+import '../core/trades.dart';
+import '../services/estimate.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../core/field_math.dart';
 import '../services/local_data.dart';
 import '../services/projects.dart';
 
-Future<void> showPage(BuildContext context, String title, Widget content) =>
-    Navigator.push<void>(
-        context,
-        MaterialPageRoute(
-            builder: (_) => Scaffold(
-                appBar: AppBar(title: Text(title)),
-                body: SafeArea(child: content))));
+part 'project_ui.dart';
+part 'plans.dart';
+part 'steel.dart';
+
+class _JobScope extends InheritedWidget {
+  final String? name;
+  const _JobScope(this.name, {required super.child});
+  static String? of(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_JobScope>()?.name;
+  @override
+  bool updateShouldNotify(_JobScope oldWidget) => oldWidget.name != name;
+}
+
+Future<void> showPage(BuildContext context, String title, Widget content) {
+  final project = content is JobPage
+      ? content.name
+      : content is ProjectPage
+          ? null
+          : _JobScope.of(context);
+  return Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+          builder: (_) => Scaffold(
+              appBar: AppBar(title: Text(title)),
+              body: SafeArea(child: _JobScope(project, child: content)))));
+}
 
 void notify(BuildContext context, String message) {
   ScaffoldMessenger.of(context)
@@ -31,6 +57,8 @@ const keywords = {
   'Flow': 'gallons per minute',
 };
 const icons = {
+  'Remodeling': Icons.format_paint_outlined,
+  'Structural': Icons.domain_outlined,
   'Carpentry': Icons.carpenter_outlined,
   'Layout': Icons.architecture,
   'Masonry': Icons.foundation,
@@ -49,7 +77,7 @@ class _ToolsState extends State<ToolsPage> {
   String query = '', trade = 'All';
   @override
   Widget build(BuildContext context) {
-    final found = tools.where((t) =>
+    final found = allTools.where((t) =>
         (trade == 'All' || trade == t.trade) &&
         matches('${t.title} ${t.trade} ${t.description}', query));
     final conversions = units.entries.where((e) =>
@@ -75,14 +103,16 @@ class _ToolsState extends State<ToolsPage> {
                     icon: const Icon(Icons.folder_open),
                     label: const Text('Projects')))
           ]),
-          Card(
-              child: ListTile(
-                  leading: const Icon(Icons.scale_outlined),
-                  title: const Text('Material weight'),
-                  subtitle: const Text('Search the offline catalog'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () =>
-                      showPage(context, 'Reference data', const DataPage()))),
+          if (matches('material weight catalog bars tubing', query) &&
+              trade == 'All')
+            Card(
+                child: ListTile(
+                    leading: const Icon(Icons.scale_outlined),
+                    title: const Text('Material weight'),
+                    subtitle: const Text('Search the offline catalog'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () =>
+                        showPage(context, 'Reference data', const DataPage()))),
           const SizedBox(height: 12),
           TextField(
               decoration: const InputDecoration(
@@ -101,6 +131,25 @@ class _ToolsState extends State<ToolsPage> {
                           selected: name == trade,
                           onSelected: (_) => setState(() => trade = name)))
               ])),
+          if ((trade == 'All' || trade == 'Carpentry') &&
+              matches(
+                  'mixed cuts board saw kerf stock optimizer carpentry', query))
+            ListTile(
+                leading: const Icon(Icons.content_cut),
+                title: const Text('Mixed cuts'),
+                subtitle:
+                    const Text('Plan different lengths on one stock size'),
+                onTap: () =>
+                    showPage(context, 'Mixed cuts', const MixedCuts())),
+          if ((trade == 'All' || trade == 'Structural') &&
+              matches(
+                  'steel profiles beam shapes structural AISC HSS pipe', query))
+            ListTile(
+                leading: const Icon(Icons.view_column_outlined),
+                title: const Text('Steel profiles'),
+                subtitle: const Text('AISC v16.0 • weight and beam response'),
+                onTap: () =>
+                    showPage(context, 'Steel profiles', const SteelPage())),
           for (final e in conversions)
             ListTile(
                 leading: const Icon(Icons.swap_horiz),
@@ -122,7 +171,11 @@ class _ToolsState extends State<ToolsPage> {
                         'to': ordered.elementAt(1)
                       }));
                 }),
-          if (found.isEmpty && conversions.isEmpty)
+          if (found.isEmpty &&
+              conversions.isEmpty &&
+              !matches(
+                  "mixed cuts board saw kerf stock optimizer carpentry steel profiles beam shapes structural AISC HSS pipe material weight catalog bars tubing",
+                  query))
             const Text('No tools match. Try another trade or search.'),
           for (final t in found)
             ListTile(
@@ -251,6 +304,7 @@ class _ConvertState extends State<ConvertPage> {
               'from': from,
               'to': to,
               'value': value.text,
+              'inputs': '${value.text} $from',
               'precision': precision
             },
             widget.draft?['project']),
@@ -321,11 +375,31 @@ class _WorksheetState extends State<Worksheet> {
             padding: const EdgeInsets.all(12),
             child: Text(error,
                 style: TextStyle(color: Theme.of(context).colorScheme.error))),
+      if (result.isNotEmpty &&
+          (const [
+                'Stair layout',
+                'Tile layout',
+                'Fillet weld volume',
+                'Weld consumables',
+                'Pipe offset',
+                'Common rafter',
+                'Simple beam'
+              ].contains(widget.tool.title) ||
+              widget.draft?['beam'] != null))
+        Drawing(widget.tool.title, [
+          for (int i = 0; i < fields.length; i++)
+            fields[i].parse(values[i], selected[i])
+        ]),
       if (result.isNotEmpty)
         Output(
             result,
             {
               'title': widget.tool.title,
+              if (widget.draft?['beam'] != null) 'beam': widget.draft!['beam'],
+              'inputs': [
+                for (int i = 0; i < fields.length; i++)
+                  '${fields[i].label} ${values[i]} ${selected[i]}'
+              ].join(' • '),
               'values': List.of(values),
               'units': List.of(selected),
               if (widget.draft?['material'] != null)
@@ -385,6 +459,7 @@ Future<void> saveEntry(
     final names =
         (await Projects.list()).map((e) => e['project'] as String).toSet();
     if (!context.mounted) return;
+    project ??= _JobScope.of(context);
     String name = project ?? '';
     final choice = await showDialog<String>(
         context: context,
@@ -418,7 +493,15 @@ Future<void> saveEntry(
                     ])));
     if (choice == null) return;
     await Projects.save(choice, data);
-    if (context.mounted) notify(context, 'Saved to $choice');
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Saved to $choice'),
+          action: SnackBarAction(
+              label: 'Open',
+              onPressed: () {
+                if (context.mounted) showPage(context, choice, JobPage(choice));
+              })));
+    }
   } catch (_) {
     if (context.mounted) notify(context, 'Unable to save on this device.');
   }
@@ -510,92 +593,4 @@ class _DataState extends State<DataPage> {
                       });
                 }))
       ]);
-}
-
-class ProjectPage extends StatefulWidget {
-  const ProjectPage({super.key});
-  @override
-  State<ProjectPage> createState() => _ProjectState();
-}
-
-class _ProjectState extends State<ProjectPage> {
-  late Future<List<Draft>> items = Projects.list();
-  Future<void> reopen(Draft d) async {
-    if (d['kind'] != null) {
-      await showPage(context, 'Convert', ConvertPage(draft: d));
-    } else {
-      final tool = d['material'] != null
-          ? weightTool(d['material'])
-          : tools.where((t) => t.title == d['title']).firstOrNull;
-      if (tool == null) {
-        notify(context, 'This tool is unavailable.');
-        return;
-      }
-      await showPage(
-          context,
-          d['material'] != null ? 'Material weight' : tool.title,
-          Worksheet(tool, draft: d));
-    }
-    if (mounted) setState(() => items = Projects.list());
-  }
-
-  Future<void> remove(Draft d) async {
-    final yes = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-                title: const Text('Delete this calculation?'),
-                content: Text(d['title']),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      child: const Text('Cancel')),
-                  TextButton(
-                      onPressed: () => Navigator.pop(ctx, true),
-                      child: const Text('Delete'))
-                ]));
-    if (yes != true) return;
-    try {
-      await Projects.remove(d['id']);
-      if (mounted) setState(() => items = Projects.list());
-    } catch (_) {
-      if (mounted) notify(context, 'Could not delete calculation.');
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => FutureBuilder<List<Draft>>(
-      future: items,
-      builder: (context, s) {
-        if (s.hasError) {
-          return const Center(child: Text('Unable to open local projects.'));
-        }
-        if (!s.hasData) return const Center(child: CircularProgressIndicator());
-        if (s.data!.isEmpty) {
-          return const Center(
-              child: Text('Use “Save to project” below a result.'));
-        }
-        final rows = s.data!;
-        return ListView.builder(
-            itemCount: rows.length,
-            itemBuilder: (context, i) {
-              final d = rows[i];
-              return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (i == 0 || rows[i - 1]['project'] != d['project'])
-                      Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Text(d['project'],
-                              style: Theme.of(context).textTheme.titleLarge)),
-                    ListTile(
-                        title: Text(d['title']),
-                        subtitle: Text(d['summary']),
-                        trailing: IconButton(
-                            tooltip: 'Delete calculation',
-                            icon: const Icon(Icons.delete_outline),
-                            onPressed: () => remove(d)),
-                        onTap: () => reopen(d))
-                  ]);
-            });
-      });
 }

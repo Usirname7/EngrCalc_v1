@@ -26,6 +26,16 @@ class Projects {
         'entries', {'project': project.trim(), 'payload': jsonEncode(draft)});
   }
 
+  static Future<void> change(int id, Draft data) async {
+    final copy = Map<String, dynamic>.of(data)
+      ..remove('id')
+      ..remove('project');
+    final count = await (await open()).update(
+        'entries', {'payload': jsonEncode(copy)},
+        where: 'id = ?', whereArgs: [id]);
+    if (count != 1) throw StateError('No matching entry');
+  }
+
   static Future<void> remove(int id) async {
     await (await open()).delete('entries', where: 'id = ?', whereArgs: [id]);
   }
