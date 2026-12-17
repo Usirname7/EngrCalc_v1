@@ -36,7 +36,7 @@ void main() {
   });
   test('kerf, exact ends, impossible cuts and partial boards', () {
     expect(cuts([96, 24, .125, 4])['Stock needed'], '2 pcs');
-    expect(cuts([96, 24, 0, 4])['Stock needed'], '1 pcs');
+    expect(cuts([96, 24, 0, 4])['Stock needed'], '1 pc');
     expect(cuts([48.125, 24, .125, 2])['Pieces per full stock'], '2');
     expect(cuts([96, 96, .125, 1])['Last offcut'], '0 in');
     expect(() => cuts([96, 97, .125, 1]), throwsFormatException);
@@ -159,5 +159,38 @@ void main() {
     await tester.enterText(find.byType(TextField).first, '10');
     await tester.pump();
     expect(find.text('1.67 lb'), findsOneWidget);
+  });
+
+  testWidgets('reopened cut list keeps raw fractions and mixed units',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: Worksheet(tools.first, draft: const {
+      'project': 'Workshop',
+      'units': ['mm', 'in', 'in', 'pcs'],
+      'values': ['2438.4', '24', '1/8', '4']
+    }))));
+    await tester.pumpAndSettle();
+    expect(find.text('1/8'), findsOneWidget);
+    expect(find.text('2438.4'), findsOneWidget);
+    expect(find.text('2 pcs'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).at(2), '0');
+    await tester.pump();
+    expect(find.text('1 pc'), findsOneWidget);
+  });
+  testWidgets('reopened conversion restores rounding and unit choices',
+      (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+        home: Scaffold(
+            body: ConvertPage(draft: {
+      'kind': 'Length',
+      'from': 'in',
+      'to': 'mm',
+      'value': '3 1/8',
+      'precision': 32
+    }))));
+    await tester.pumpAndSettle();
+    expect(find.text('79.375 mm'), findsOneWidget);
+    expect(find.textContaining('(1/32 in)'), findsOneWidget);
   });
 }

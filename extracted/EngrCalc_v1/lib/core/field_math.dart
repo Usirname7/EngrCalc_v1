@@ -232,7 +232,10 @@ Results cuts(List<double> a) {
   final [stock, piece, kerf, count] = a;
   if (piece > stock) throw const FormatException('Cut length exceeds stock');
   // The final piece can use the factory end only when the remaining stock fits exactly.
-  if (stock / piece > 1e12 || !stock.isFinite || !kerf.isFinite) {
+  if (stock < 1e-8 ||
+      stock / piece > 1e12 ||
+      !stock.isFinite ||
+      !kerf.isFinite) {
     throw const FormatException('Check stock and cut dimensions');
   }
   final n = ((stock + kerf) / (piece + kerf)).round();
@@ -245,9 +248,9 @@ Results cuts(List<double> a) {
   final last = count.toInt() - (boards - 1) * per;
   double offcut(int pieces) => math.max(0, stock - pieces * (piece + kerf));
   return {
-    'Stock needed': '$boards pcs',
+    'Stock needed': boards == 1 ? '1 pc' : '$boards pcs',
     'Pieces per full stock': '$per',
-    'Last stock': '$last pcs',
+    'Last stock': last == 1 ? '1 pc' : '$last pcs',
     'Offcut per full stock': '${fmt(offcut(per))} in',
     'Last offcut': '${fmt(offcut(last))} in'
   };
