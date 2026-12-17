@@ -1,3 +1,5 @@
+import 'package:flutter/gestures.dart' show DragStartBehavior;
+import '../services/layout_pdf.dart';
 import 'dart:ui' as ui;
 import 'package:file_selector/file_selector.dart';
 import '../core/designer.dart';
@@ -17,6 +19,8 @@ import '../services/projects.dart';
 part 'project_ui.dart';
 part 'estimate_ui.dart';
 part 'designer_ui.dart';
+part 'studio.dart';
+part 'tile_scene.dart';
 part 'plans.dart';
 part 'steel.dart';
 

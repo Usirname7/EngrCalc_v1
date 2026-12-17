@@ -1,8 +1,10 @@
+import 'dart:ui' show Rect, Offset;
 import 'dart:math' as math;
 import '../services/projects.dart';
 import '../services/estimate.dart';
 import 'field_math.dart';
 import 'trades.dart' show whole;
+part 'tile_layout.dart';
 
 const walls = ['A', 'B', 'C', 'D'];
 const supplies = <String, (String, String)>{
@@ -26,11 +28,18 @@ Draft newRoom({bool example = false}) => {
       'floor': true,
       'wall': true,
       'openFront': example,
+      'curbHeight': '',
+      'curbDepth': '',
+      'glassWidth': '',
+      'glassHeight': '',
       'tileHeight': '',
       'waste': '10',
       'tileX': example ? '12' : '',
       'tileY': example ? '12' : '',
       'joint': '1/8',
+      'wallJoint': '1/8',
+      'edgeGap': '0',
+      'wallRotate': false,
       'floorPack': example ? '10' : '',
       'wallSizeX': example ? '12' : '',
       'wallSizeY': example ? '24' : '',
@@ -74,6 +83,9 @@ class RoomPlan {
   final List<String> pending = [];
   late final double l, w, h, tileHeight, floorArea, wallArea, paintArea, waste;
   Grid? grid, alternate;
+  final surfaces = <String, TileSurface>{};
+  late final double gap;
+  double curbHeight = 0, curbDepth = 0, glassHeight = 0, glassWidth = 0;
   int get cost => lines.fold<int>(0, (total, line) => total + subtotal(line));
   int get missing => lines.where((r) => r['unpriced']).length;
   double side(String wall) => wall == 'A' || wall == 'C' ? l : w;
@@ -116,7 +128,28 @@ class RoomPlan {
     if (data['openFront'] == true) {
       selected.remove('C');
       notes.add('Front C open • three walls');
+      if ((data['curbDepth'] ?? '') != '' || (data['curbHeight'] ?? '') != '') {
+        curbHeight = dimension(data['curbHeight'] ?? '', 'Curb height');
+        curbDepth = dimension(data['curbDepth'] ?? '', 'Curb depth');
+        if (curbHeight > h || curbDepth > w) {
+          throw const FormatException('Check curb dimensions.');
+        }
+        notes.add(
+            'Front curb outside floor • ${fmt(l)} × ${fmt(curbDepth)} × ${fmt(curbHeight)} in • visual only');
+      }
+      if ((data['glassWidth'] ?? '') != '' ||
+          (data['glassHeight'] ?? '') != '') {
+        glassWidth = dimension(data['glassWidth'] ?? '', 'Glass width');
+        glassHeight = dimension(data['glassHeight'] ?? '', 'Glass height');
+        if (glassWidth > l || glassHeight + curbHeight > h) {
+          throw const FormatException('Glass exceeds shower size.');
+        }
+        notes.add(
+            'Glass panel • ${fmt(glassWidth)} × ${fmt(glassHeight)} in • visual only');
+      }
     }
+    gap = dimension(data['edgeGap'] ?? '0', 'Edge clearance',
+        unit: 'in', zero: true);
     double all = (2 * (l + w) - (data['openFront'] == true ? l : 0)) * h,
         tiled =
             selected.fold<double>(0, (sum, k) => sum + side(k) * tileHeight);
@@ -132,8 +165,9 @@ class RoomPlan {
         width: dimension(r['width'], 'Opening width'),
         height: dimension(r['height'], 'Opening height')
       );
-      if (hole.x + hole.width > side(hole.wall) + 1e-7 ||
-          hole.y + hole.height > h + 1e-7) {
+      if (hole.x + hole.width >
+              (hole.wall == 'Floor' ? l : side(hole.wall)) + 1e-7 ||
+          hole.y + hole.height > (hole.wall == 'Floor' ? w : h) + 1e-7) {
         throw FormatException('${hole.type} extends beyond wall ${hole.wall}.');
       }
       for (final other in holes) {
@@ -146,7 +180,7 @@ class RoomPlan {
         }
       }
       holes.add(hole);
-      all -= hole.width * hole.height;
+      if (hole.wall != 'Floor') all -= hole.width * hole.height;
       if (selected.contains(hole.wall)) {
         tiled -= hole.width *
             math.max(0, math.min(hole.height, tileHeight - hole.y));
@@ -164,29 +198,45 @@ class RoomPlan {
       if (g >= math.min(x, y)) {
         throw const FormatException('Joint must be smaller than the tile.');
       }
-      final a = Grid(l, w, x, y, g), b = Grid(l, w, y, x, g);
+      final a = makeGrid(l, w, x, y, g), b = makeGrid(l, w, y, x, g);
       final rotate = data['direction'] == 'Rotate 90°' ||
           (data['direction'] == 'Best fit' &&
               (b.count < a.count ||
                   (b.count == a.count && b.smallest > a.smallest)));
       grid = rotate ? b : a;
       alternate = rotate ? a : b;
-      final ordered = whole(grid!.count * (1 + waste / 100));
+      final floor = surface('Floor', grid!);
+      final ordered = whole(floor.tiles.length * (1 + waste / 100));
       final pack = number('floorPack', 'Floor tiles per carton', integer: true);
-      buy('floor', whole(ordered / pack));
+      if (ordered > 0) buy('floor', whole(ordered / pack));
       notes.addAll([
-        'Floor grid ${grid!.description} • ${grid!.count} positions • $ordered tiles with extra • ${fmt(pack)} per carton',
+        'Floor grid ${grid!.description} • ${floor.tiles.length} positions • $ordered tiles with extra • ${fmt(pack)} per carton',
         'Centered edge pieces ${fmt(grid!.end)} in long and ${fmt(grid!.side)} in wide • joint ${fmt(g)} in'
       ]);
     }
     if (tileWall && wallArea > 0) {
       final x = dimension(data['wallSizeX'], 'Wall tile length', unit: 'in'),
           y = dimension(data['wallSizeY'], 'Wall tile width', unit: 'in');
-      final tileCount = whole(wallArea * 144 / (x * y) * (1 + waste / 100));
+      final joint = dimension(data['wallJoint'] ?? '1/8', 'Wall joint',
+          zero: true, unit: 'in');
+      final rotate = data['wallRotate'] == true;
+      int positions = 0;
+      for (final wall in walls.where(selected.contains)) {
+        final s = surface(
+            wall,
+            makeGrid(
+                side(wall), tileHeight, rotate ? y : x, rotate ? x : y, joint));
+        positions += s.tiles.length;
+      }
+      final tileCount = whole(positions * (1 + waste / 100));
       final pack = number('wallPack', 'Wall tiles per carton', integer: true);
-      buy('wall', whole(tileCount / pack));
+      if (tileCount > 0) buy('wall', whole(tileCount / pack));
       notes.add(
-          'Walls ${selected.join(", ")} up to ${fmt(tileHeight)} in • ${fmt(x)} × ${fmt(y)} in • $tileCount tiles by area with extra • ${fmt(pack)} per carton');
+          'Walls ${selected.join(", ")} up to ${fmt(tileHeight)} in • ${fmt(x)} × ${fmt(y)} in • $tileCount tiles with extra (no offcut reuse) • joint ${fmt(joint)} in • ${rotate ? 'rotated' : 'as entered'} • ${fmt(pack)} per carton');
+    }
+    if (surfaces.isNotEmpty) {
+      notes.add(
+          'Edge clearance per side: ${fmt(gap)} in. Layout counts one blank per occupied position.');
     }
     final tiledArea = wallArea + (tileFloor ? floorArea : 0);
     for (final k in ['mortar', 'grout', 'board', 'seal', 'paint']) {

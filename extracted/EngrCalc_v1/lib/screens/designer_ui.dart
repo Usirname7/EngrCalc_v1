@@ -12,6 +12,14 @@ class _DesignerState extends State<DesignerPage> {
   late Draft data = widget.existing == null
       ? newRoom()
       : jsonDecode(jsonEncode(widget.existing!['design'])) as Draft;
+  @override
+  void initState() {
+    super.initState();
+    data.putIfAbsent('wallJoint', () => '1/8');
+    data.putIfAbsent('wallRotate', () => false);
+    data.putIfAbsent('edgeGap', () => '0');
+  }
+
   late String project = widget.project ?? '';
   String face = 'Floor';
   int step = 0;
@@ -88,7 +96,16 @@ class _DesignerState extends State<DesignerPage> {
         changes.add(() => d[k] = value);
       }
 
-      for (final k in ['length', 'width', 'height', 'tileHeight']) {
+      for (final k in [
+        'length',
+        'width',
+        'height',
+        'tileHeight',
+        'curbHeight',
+        'curbDepth',
+        'glassWidth',
+        'glassHeight'
+      ]) {
         queue(data, k);
       }
       for (final r in holes) {
@@ -118,16 +135,23 @@ class _DesignerState extends State<DesignerPage> {
                   child: picker(
                       'Opening',
                       r['type'],
-                      ['Door', 'Window'],
+                      ['Door', 'Window', 'Niche', 'Drain', 'Fixture'],
                       (v) => setState(() {
                             r['type'] = v;
+                            if (v == 'Drain') {
+                              r['wall'] = 'Floor';
+                            } else if (r['wall'] == 'Floor') {
+                              r['wall'] = 'A';
+                            }
                             if (v == 'Door') r['sill'] = '0';
                           }))),
               const SizedBox(width: 8),
               Expanded(
                   flex: 2,
-                  child: picker('Wall', r['wall'], walls,
-                      (v) => setState(() => r['wall'] = v))),
+                  child: r['type'] == 'Drain'
+                      ? const Text('Floor')
+                      : picker('Wall', r['wall'], walls,
+                          (v) => setState(() => r['wall'] = v))),
               IconButton(
                   tooltip: 'Remove opening',
                   onPressed: () => setState(() => holes.remove(r)),
@@ -136,9 +160,13 @@ class _DesignerState extends State<DesignerPage> {
             pair(input('width', 'Width', source: r),
                 input('height', 'Height', source: r)),
             pair(
-                input('offset', 'Start offset', source: r),
-                r['type'] == 'Window'
-                    ? input('sill', 'Sill height', source: r)
+                input('offset',
+                    r['type'] == 'Drain' ? 'From left' : 'Start offset',
+                    source: r),
+                r['type'] != 'Door'
+                    ? input('sill',
+                        r['type'] == 'Drain' ? 'From front' : 'From floor',
+                        source: r)
                     : const Text('  From floor'))
           ])));
   Widget room() {
@@ -166,6 +194,18 @@ class _DesignerState extends State<DesignerPage> {
                 label: Text(data['example'] == true
                     ? 'Clear sample and start fresh'
                     : 'Try a 60 × 36 in sample shower')),
+          if (widget.existing == null &&
+              holes.isEmpty &&
+              (data['length'] == '' || data['example'] == true))
+            OutlinedButton.icon(
+                icon: const Icon(Icons.view_in_ar),
+                label: const Text('Try 3D shower'),
+                onPressed: () {
+                  data = demoShower();
+                  face = 'Floor';
+                  go(2);
+                  openStudio(RoomPlan(data));
+                }),
           input('name', 'Room or area name', limit: 60),
           const SizedBox(height: 6),
           picker('Room & opening units', unit, ['in', 'ft', 'mm', 'cm', 'm'],
@@ -188,7 +228,17 @@ class _DesignerState extends State<DesignerPage> {
                     }
                     face = 'Floor';
                   })),
-          title('Doors & windows'),
+          if (data['openFront'] == true) ...[
+            ExpansionTile(title: const Text('Curb & glass preview'), children: [
+              const Text(
+                  'Optional, in room units. The curb sits outside the measured floor. Glass starts on the left. Add these materials separately.'),
+              pair(input('curbDepth', 'Curb depth'),
+                  input('curbHeight', 'Curb height')),
+              pair(input('glassWidth', 'Panel width'),
+                  input('glassHeight', 'Panel height'))
+            ])
+          ],
+          title('Openings & drains'),
           const Text(
               'Measure clockwise from the start of each wall. A starts at top left, B at top right, C at bottom right, D at bottom left.'),
           for (final r in holes) entry(r),
@@ -203,15 +253,17 @@ class _DesignerState extends State<DesignerPage> {
                   })),
               icon: const Icon(Icons.add),
               label: const Text('Add opening')),
+          const Text(
+              'For a rectangular drain, measure from the front left facing A. Enter its footprint as width × height (front to back). Niches and fixtures are rectangular face cutouts only.'),
         ]);
   }
 
   Widget tile(String k) =>
       Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         pair(
-            input(k == 'floor' ? 'tileX' : 'wallSizeX', 'Tile length',
+            input(k == 'floor' ? 'tileX' : 'wallSizeX', 'Tile horizontal',
                 suffix: 'in'),
-            input(k == 'floor' ? 'tileY' : 'wallSizeY', 'Tile width',
+            input(k == 'floor' ? 'tileY' : 'wallSizeY', 'Tile vertical',
                 suffix: 'in')),
         input('${k}Pack', 'Tiles per carton'),
         if (k == 'floor') ...[
@@ -230,6 +282,9 @@ class _DesignerState extends State<DesignerPage> {
         input('waste', 'Extra material allowance', suffix: '%'),
         const Text(
             'Applied once before rounding up to whole packs. Use actual tile sizes. Enter tile sizes in inches or use tape marks.'),
+        input('edgeGap', 'Clearance at each edge', suffix: 'in'),
+        const Text(
+            'Use finished inside spans. Enter the required perimeter clearance separately. All layouts are flat and centered.'),
         toggle('floor', 'Tile this floor'),
         if (data['floor']) tile('floor'),
         toggle('wall', 'Tile selected walls'),
@@ -251,8 +306,10 @@ class _DesignerState extends State<DesignerPage> {
           input('tileHeight', 'Tile height • blank for full wall',
               suffix: data['unit']),
           tile('wall'),
+          input('wallJoint', 'Wall grout joint', suffix: 'in'),
+          toggle('wallRotate', 'Rotate wall tiles 90°'),
           const Text(
-              'Wall cartons use net area after openings. Allow for cuts, niches, trim, corners and pattern matching separately.'),
+              'Cartons count one tile per occupied position. Add niche interiors, trim and corners separately.'),
         ],
         title('Optional supplies'),
         const Text(
@@ -301,8 +358,26 @@ class _DesignerState extends State<DesignerPage> {
     }
   }
 
+  void openStudio(RoomPlan p) {
+    Navigator.push<void>(
+        context,
+        MaterialPageRoute(
+            builder: (_) => TileStudio(p, (next) {
+                  if (mounted) {
+                    setState(() => data = next);
+                  }
+                })));
+  }
+
   Widget review(RoomPlan p) =>
       Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (p.surfaces.isNotEmpty) ...[
+          FilledButton.icon(
+              onPressed: () => openStudio(p),
+              icon: const Icon(Icons.view_in_ar),
+              label: const Text('3D view & tile cuts')),
+          const SizedBox(height: 8)
+        ],
         SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(children: [
@@ -509,6 +584,15 @@ class RoomPainter extends CustomPainter {
       label('Floor', w / 2, h + 15);
     }
     for (final o in p.holes) {
+      if (o.wall == 'Floor') {
+        if (floor) {
+          rect(
+              Rect.fromLTWH(o.x * scale, h - (o.y + o.height) * scale,
+                  o.width * scale, o.height * scale),
+              blue);
+        }
+        continue;
+      }
       final color =
           o.type == 'Door' ? const Color(0xffdb7c11) : const Color(0xff188566);
       final start = o.x * scale, len = o.width * scale;
