@@ -138,7 +138,7 @@ class _MixedState extends State<MixedCuts> {
                   Output({
                     'Stock needed': '${boards.length} pcs',
                     'Length per stock': '$stock $unit',
-                    'Total reusable length':
+                    'Combined offcuts':
                         '${fmt(boards.fold<double>(0, (sum, b) => sum + b.remaining))} $unit'
                   }, {
                     'mixed': true,
@@ -193,14 +193,14 @@ class Drawing extends StatefulWidget {
 }
 
 class _DrawingState extends State<Drawing> {
-  double angle = 0;
+  double angle = .75;
   @override
   Widget build(BuildContext context) {
     final stair = widget.name == 'Stair layout';
     return Column(children: [
       const SizedBox(height: 12),
       CustomPaint(
-          size: const Size(double.infinity, 160),
+          size: Size(double.infinity, stair ? 205 : 160),
           painter: PlanPainter(widget.name, widget.a, angle)),
       if (stair)
         Row(children: [
@@ -237,11 +237,24 @@ class PlanPainter extends CustomPainter {
         c.drawLine(Offset(x, -y), Offset(x2, -y2), p);
     if (name == 'Stair layout') {
       final n = (a[0] / a[1]).ceil();
-      if (n > 300) return;
-      final dx = (n - 1) * a[2],
-          scale = math.min((w - 50 * angle) / dx, (h - 25 * angle) / a[0]);
-      final depth = Offset(50 * angle, -25 * angle);
-      for (int j = 0; j < n; j++) {
+      if (n > 300) {
+        final label = TextPainter(
+            text: const TextSpan(
+                text: 'Diagram limited to 300 risers',
+                style: TextStyle(color: Color(0xff123957))),
+            textDirection: TextDirection.ltr)
+          ..layout(maxWidth: w);
+        label.paint(c, Offset(0, -h / 2));
+        return;
+      }
+      final dx = (n - 1) * a[2];
+      // Project the tread width away from the climb to keep all faces visible.
+      final depth = Offset(-math.min(w * .28, 72.0) * angle, -32 * angle);
+      final scale = math.min((w + depth.dx) / dx, (h + depth.dy) / a[0]);
+      c.translate(
+          (w - dx * scale - depth.dx) / 2, -(h - a[0] * scale + depth.dy) / 2);
+      p.strokeWidth = 1.15;
+      for (int j = n - 1; j >= 0; j--) {
         final start = Offset(j * a[2] * scale, -j * a[0] / n * scale);
         final end = start.translate(0, -a[0] / n * scale);
         for (final (from, to, fill) in [
@@ -257,6 +270,7 @@ class PlanPainter extends CustomPainter {
     } else if (name == 'Tile layout') {
       final scale = math.min(w / a[0], h / a[1]);
       final x = a[0] * scale, y = a[1] * scale;
+      c.translate((w - x) / 2, -(h - y) / 2);
       c.drawRect(Rect.fromLTWH(0, -y, x, y), p);
       for (final horizontal in [true, false]) {
         final extent = horizontal ? y : x;
