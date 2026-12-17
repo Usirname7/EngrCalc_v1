@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/math_engine.dart';
-import '../services/local_data.dart';
+import 'field_tools.dart';
 
 class Home extends StatelessWidget {
   const Home({super.key});
@@ -373,6 +373,8 @@ class _CalcPageState extends State<CalcPage> {
                                 invalidate();
                                 active = 0;
                               });
+                            } else if (v == 'Tools') {
+                              page('Tools', const ToolsPage());
                             } else if (v == 'Convert') {
                               page('Convert', const ConvertPage());
                             } else if (v == 'Data') {
@@ -384,6 +386,7 @@ class _CalcPageState extends State<CalcPage> {
                           },
                           itemBuilder: (_) => [
                             'Clear',
+                            'Tools',
                             'Convert',
                             'Data',
                             'About'
@@ -653,221 +656,4 @@ class _BlueprintPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class ConvertPage extends StatefulWidget {
-  const ConvertPage({super.key});
-  @override
-  State<ConvertPage> createState() => _ConvertPageState();
-}
-
-class _ConvertPageState extends State<ConvertPage> {
-  final value = TextEditingController(text: '1');
-  String from = 'ft', to = 'in', output = '';
-  static const units = ['in', 'ft', 'yd', 'mm', 'cm', 'm', 'km'];
-  @override
-  void dispose() {
-    value.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          const Text(
-            'Length conversion',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-          ),
-          TextField(
-            controller: value,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(labelText: 'Value'),
-          ),
-          DropdownButtonFormField<String>(
-            initialValue: from,
-            items: units
-                .map((u) => DropdownMenuItem(value: u, child: Text(u)))
-                .toList(),
-            onChanged: (u) => setState(() => from = u!),
-          ),
-          DropdownButtonFormField<String>(
-            initialValue: to,
-            items: units
-                .map((u) => DropdownMenuItem(value: u, child: Text(u)))
-                .toList(),
-            onChanged: (u) => setState(() => to = u!),
-          ),
-          FilledButton(
-            onPressed: () {
-              try {
-                setState(
-                  () => output =
-                      '${MathEngine.fmt(MathEngine.length(MathEngine.number(value.text), from, to), 8)} $to',
-                );
-              } catch (e) {
-                setState(() => output = e.toString());
-              }
-            },
-            child: const Text('Convert'),
-          ),
-          SelectableText(output, style: const TextStyle(fontSize: 22)),
-        ],
-      );
-}
-
-class ToolsPage extends StatefulWidget {
-  const ToolsPage({super.key});
-  @override
-  State<ToolsPage> createState() => _ToolsPageState();
-}
-
-class _ToolsPageState extends State<ToolsPage> {
-  final a = TextEditingController(),
-      b = TextEditingController(),
-      c = TextEditingController();
-  String tool = 'Concrete volume (yd³)', output = '';
-  static const inputLabels = {
-    'Concrete volume (yd³)': ['Length (ft)', 'Width (ft)', 'Thickness (in)'],
-    'Board feet': ['Thickness (in)', 'Width (in)', 'Length (in)'],
-    'Cylinder volume': ['Diameter (in)', 'Length (in)'],
-    'Ohm voltage': ['Current (A)', 'Resistance (Ω)'],
-    'Ohm current': ['Voltage (V)', 'Resistance (Ω)'],
-    'Ohm resistance': ['Voltage (V)', 'Current (A)'],
-    'Electrical power': ['Voltage (V)', 'Current (A)'],
-    'Slope percent': ['Rise (in)', 'Run (in)'],
-  };
-  List<String> get labels => inputLabels[tool]!;
-  static const tools = [
-    'Concrete volume (yd³)',
-    'Board feet',
-    'Cylinder volume',
-    'Ohm voltage',
-    'Ohm current',
-    'Ohm resistance',
-    'Electrical power',
-    'Slope percent',
-  ];
-  @override
-  void dispose() {
-    a.dispose();
-    b.dispose();
-    c.dispose();
-    super.dispose();
-  }
-
-  void calculate() {
-    try {
-      final x = MathEngine.number(a.text), y = MathEngine.number(b.text);
-      final z = labels.length == 3 ? MathEngine.number(c.text) : 0.0;
-      final result = switch (tool) {
-        'Concrete volume (yd³)' => MathEngine.concreteYards(x, y, z),
-        'Board feet' => MathEngine.boardFeet(x, y, z),
-        'Cylinder volume' => MathEngine.cylinder(x, y),
-        'Ohm voltage' => MathEngine.volts(x, y),
-        'Ohm current' => MathEngine.amps(x, y),
-        'Ohm resistance' => MathEngine.ohms(x, y),
-        'Electrical power' => MathEngine.power(x, y),
-        'Slope percent' => MathEngine.slope(x, y),
-        _ => 0.0,
-      };
-      setState(
-        () => output = MathEngine.fmt(result) +
-            (tool == 'Concrete volume (yd³)'
-                ? ' yd³'
-                : tool == 'Board feet'
-                    ? ' bd ft'
-                    : tool == 'Slope percent'
-                        ? '%'
-                        : ''),
-      );
-    } catch (e) {
-      setState(() => output = e.toString());
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          const Text(
-            'Engineering tools',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-          ),
-          DropdownButtonFormField<String>(
-            initialValue: tool,
-            isExpanded: true,
-            items: tools
-                .map((t) => DropdownMenuItem(value: t, child: Text(t)))
-                .toList(),
-            onChanged: (t) => setState(() {
-              tool = t!;
-              a.clear();
-              b.clear();
-              c.clear();
-              output = '';
-            }),
-          ),
-          TextField(
-            controller: a,
-            decoration: InputDecoration(labelText: labels[0]),
-          ),
-          TextField(
-            controller: b,
-            decoration: InputDecoration(labelText: labels[1]),
-          ),
-          if (labels.length == 3)
-            TextField(
-              controller: c,
-              decoration: InputDecoration(labelText: labels[2]),
-            ),
-          FilledButton(onPressed: calculate, child: const Text('Calculate')),
-          SelectableText(output, style: const TextStyle(fontSize: 22)),
-          const Text(
-            'Confirm units and assumptions. Do not use as a substitute for code-compliant engineering review.',
-          ),
-        ],
-      );
-}
-
-class DataPage extends StatefulWidget {
-  const DataPage({super.key});
-  @override
-  State<DataPage> createState() => _DataPageState();
-}
-
-class _DataPageState extends State<DataPage> {
-  String status = 'Local reference databases are bundled with the app.';
-  dynamic data;
-  Future<void> load() async {
-    try {
-      final loaded = await LocalData.materials();
-      setState(() {
-        data = loaded;
-        status = 'Material data loaded.';
-      });
-    } catch (e) {
-      setState(() => status = 'Could not load material data: $e');
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          const Text(
-            'Offline reference library',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-          ),
-          Text(status),
-          FilledButton(
-            onPressed: load,
-            child: const Text('Load material weight data'),
-          ),
-          if (data != null) SelectableText(data.toString()),
-          const Text(
-            'Steel shape table search and filtering are not integrated yet.',
-          ),
-        ],
-      );
 }

@@ -1,0 +1,59 @@
+name: EngrCalc_v1 field tools preview
+
+on:
+  push:
+    branches: [field-tools]
+    paths:
+      - 'extracted/EngrCalc_v1/**'
+      - '.github/workflows/field-tools.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.3"
+          cache: true
+      - name: Verify extracted project
+        run: test -f extracted/EngrCalc_v1/pubspec.yaml
+      - name: Generate Android platform files
+        working-directory: extracted/EngrCalc_v1
+        run: |
+          rm -rf android
+          flutter create --platforms=android --org com.engrcalc --project-name engr_calc_v1 .
+          sed -i 's/android:label="engr_calc_v1"/android:label="EngrCalc_v1"/' android/app/src/main/AndroidManifest.xml
+          rm -f test/widget_test.dart
+      - name: Resolve dependencies
+        working-directory: extracted/EngrCalc_v1
+        run: flutter pub get
+      - name: Analyze Dart source
+        working-directory: extracted/EngrCalc_v1
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Provide SQLite for project persistence tests
+        run: sudo apt-get install -y libsqlite3-dev
+      - name: Run formula tests
+        working-directory: extracted/EngrCalc_v1
+        run: flutter test
+      - name: Build standalone release APK
+        working-directory: extracted/EngrCalc_v1
+        run: flutter build apk --release
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EngrCalc-field-tools
+          path: extracted/EngrCalc_v1/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 7

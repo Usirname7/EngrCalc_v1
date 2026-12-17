@@ -1,0 +1,601 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../core/field_math.dart';
+import '../services/local_data.dart';
+import '../services/projects.dart';
+
+Future<void> showPage(BuildContext context, String title, Widget content) =>
+    Navigator.push<void>(
+        context,
+        MaterialPageRoute(
+            builder: (_) => Scaffold(
+                appBar: AppBar(title: Text(title)),
+                body: SafeArea(child: content))));
+
+void notify(BuildContext context, String message) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
+}
+
+const keywords = {
+  'Length': 'feet foot inches yards millimeters centimeters meters miles',
+  'Mass': 'weight pounds kilograms ounces grams tons lbs',
+  'Volume': 'gallons liters litres cubic yards quarts',
+  'Area': 'square feet acres hectares',
+  'Temperature': 'fahrenheit celsius kelvin',
+  'Power': 'horsepower watts kilowatts',
+  'Current': 'amps milliamps',
+  'Resistance': 'ohms',
+  'Angle': 'degrees radians',
+  'Flow': 'gallons per minute',
+};
+const icons = {
+  'Carpentry': Icons.carpenter_outlined,
+  'Layout': Icons.architecture,
+  'Masonry': Icons.foundation,
+  'Plumbing': Icons.water_drop_outlined,
+  'Electrical': Icons.bolt,
+  'Welding': Icons.precision_manufacturing_outlined
+};
+
+class ToolsPage extends StatefulWidget {
+  const ToolsPage({super.key});
+  @override
+  State<ToolsPage> createState() => _ToolsState();
+}
+
+class _ToolsState extends State<ToolsPage> {
+  String query = '', trade = 'All';
+  @override
+  Widget build(BuildContext context) {
+    final found = tools.where((t) =>
+        (trade == 'All' || trade == t.trade) &&
+        matches('${t.title} ${t.trade} ${t.description}', query));
+    final conversions = units.entries.where((e) =>
+        query.trim().isNotEmpty &&
+        trade == 'All' &&
+        matches('${e.key} ${e.value.keys.join(" ")} ${keywords[e.key] ?? ""}',
+            query.replaceAll(RegExp(r'\bto\b', caseSensitive: false), ' ')));
+    return ListView(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+        children: [
+          Row(children: [
+            Expanded(
+                child: FilledButton.icon(
+                    onPressed: () =>
+                        showPage(context, 'Convert', const ConvertPage()),
+                    icon: const Icon(Icons.swap_horiz),
+                    label: const Text('Convert'))),
+            const SizedBox(width: 8),
+            Expanded(
+                child: OutlinedButton.icon(
+                    onPressed: () =>
+                        showPage(context, 'Projects', const ProjectPage()),
+                    icon: const Icon(Icons.folder_open),
+                    label: const Text('Projects')))
+          ]),
+          Card(
+              child: ListTile(
+                  leading: const Icon(Icons.scale_outlined),
+                  title: const Text('Material weight'),
+                  subtitle: const Text('Search the offline catalog'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () =>
+                      showPage(context, 'Reference data', const DataPage()))),
+          const SizedBox(height: 12),
+          TextField(
+              decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search),
+                  hintText: 'Find a tool or unit, e.g. psi',
+                  border: OutlineInputBorder()),
+              onChanged: (s) => setState(() => query = s)),
+          SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: [
+                for (final name in ['All', ...icons.keys])
+                  Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                          label: Text(name),
+                          selected: name == trade,
+                          onSelected: (_) => setState(() => trade = name)))
+              ])),
+          for (final e in conversions)
+            ListTile(
+                leading: const Icon(Icons.swap_horiz),
+                title: Text('Convert ${e.key.toLowerCase()}'),
+                subtitle: Text(e.value.keys.join(' • ')),
+                onTap: () {
+                  final hits = query
+                      .split(RegExp(r'\s+'))
+                      .expand((word) => e.value.keys
+                          .where((u) => u.toLowerCase() == word.toLowerCase()))
+                      .toSet();
+                  final ordered = {...hits, ...e.value.keys};
+                  showPage(
+                      context,
+                      'Convert',
+                      ConvertPage(draft: {
+                        'kind': e.key,
+                        'from': ordered.first,
+                        'to': ordered.elementAt(1)
+                      }));
+                }),
+          if (found.isEmpty && conversions.isEmpty)
+            const Text('No tools match. Try another trade or search.'),
+          for (final t in found)
+            ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                leading: Icon(icons[t.trade]),
+                title: Text(t.title),
+                subtitle: Text(t.trade),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => showPage(context, t.title, Worksheet(t))),
+        ]);
+  }
+}
+
+bool matches(String haystack, String query) => query
+    .trim()
+    .toLowerCase()
+    .split(RegExp(r'\s+'))
+    .every(haystack.toLowerCase().contains);
+
+Widget picker(String label, String value, Iterable<String> values,
+        ValueChanged<String> select) =>
+    DropdownButtonFormField<String>(
+        key: ValueKey('$label:$value'),
+        initialValue: value,
+        isExpanded: true,
+        decoration: InputDecoration(
+            labelText: label, border: const OutlineInputBorder()),
+        items: [
+          for (final s in values) DropdownMenuItem(value: s, child: Text(s))
+        ],
+        onChanged: (v) {
+          if (v != null) select(v);
+        });
+
+class ConvertPage extends StatefulWidget {
+  final Draft? draft;
+  const ConvertPage({super.key, this.draft});
+  @override
+  State<ConvertPage> createState() => _ConvertState();
+}
+
+class _ConvertState extends State<ConvertPage> {
+  late String kind = widget.draft?['kind'] ?? 'Length',
+      from = widget.draft?['from'] ?? 'in',
+      to = widget.draft?['to'] ?? 'mm';
+  late final value = TextEditingController(text: widget.draft?['value'] ?? '1');
+  late int precision = widget.draft?['precision'] ?? 16;
+  @override
+  void dispose() {
+    value.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final choices = units[kind]!.keys;
+    Results results = {};
+    String? error;
+    try {
+      final source = readNumber(value.text, from);
+      final output = convert(kind, source, from, to);
+      results = {
+        '$kind • $to': '${fmt(output)} $to',
+        if (kind == 'Length')
+          'Tape':
+              tape(convert(kind, source, from, 'in'), denominator: precision)
+      };
+    } on FormatException catch (e) {
+      error = e.message;
+    }
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      picker(
+          'Measurement',
+          kind,
+          units.keys,
+          (v) => setState(() {
+                kind = v;
+                from = units[v]!.keys.first;
+                to = units[v]!.keys.elementAt(1);
+                value.text = '1';
+              })),
+      const SizedBox(height: 16),
+      TextField(
+          controller: value,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+              labelText: 'Value in $from',
+              border: const OutlineInputBorder(),
+              helperText: kind == 'Length'
+                  ? 'Also accepts 5′ 3 1/2″'
+                  : 'Decimal or fraction',
+              errorText: error)),
+      const SizedBox(height: 16),
+      Row(children: [
+        Expanded(
+            child:
+                picker('From', from, choices, (s) => setState(() => from = s))),
+        IconButton(
+            tooltip: 'Swap units',
+            icon: const Icon(Icons.swap_horiz),
+            onPressed: () => setState(() {
+                  final previous = from;
+                  from = to;
+                  to = previous;
+                })),
+        Expanded(
+            child: picker('To', to, choices, (s) => setState(() => to = s)))
+      ]),
+      if (kind == 'Length')
+        Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: picker(
+                'Tape rounding',
+                '1/$precision in',
+                [
+                  for (final d in [2, 4, 8, 16, 32, 64]) '1/$d in'
+                ],
+                (s) => setState(() =>
+                    precision = int.parse(s.split('/')[1].split(' ')[0])))),
+      if (results.isNotEmpty)
+        Output(
+            results,
+            {
+              'title': '$kind • $from → $to',
+              'kind': kind,
+              'from': from,
+              'to': to,
+              'value': value.text,
+              'precision': precision
+            },
+            widget.draft?['project']),
+    ]);
+  }
+}
+
+class Worksheet extends StatefulWidget {
+  final Tool tool;
+  final Draft? draft;
+  const Worksheet(this.tool, {super.key, this.draft});
+  @override
+  State<Worksheet> createState() => _WorksheetState();
+}
+
+class _WorksheetState extends State<Worksheet> {
+  late final fields = widget.tool.fields;
+  late final selected =
+      List<String>.from(widget.draft?['units'] ?? fields.map((e) => e.unit));
+  late final values = List<String>.from(
+      widget.draft?['values'] ?? fields.map((e) => e.initial));
+  @override
+  Widget build(BuildContext context) {
+    Results result = {};
+    String? error;
+    if (values.every((s) => s.trim().isNotEmpty)) {
+      try {
+        result = widget.tool.run(values, selected);
+      } on FormatException catch (e) {
+        error = e.message;
+      }
+    }
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      Text(widget.tool.description,
+          style: Theme.of(context).textTheme.titleMedium),
+      if (fields.any((f) => f.options.contains('in')))
+        const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text(
+                'Enter decimals, fractions or tape marks like 5′ 3 1/2″.')),
+      for (int i = 0; i < fields.length; i++)
+        Padding(
+            padding: const EdgeInsets.only(top: 16),
+            child: Row(children: [
+              Expanded(
+                  child: TextFormField(
+                      initialValue: values[i],
+                      onChanged: (v) => setState(() => values[i] = v),
+                      textInputAction: i == fields.length - 1
+                          ? TextInputAction.done
+                          : TextInputAction.next,
+                      decoration: InputDecoration(
+                          labelText: fields[i].label,
+                          suffixText: fields[i].options.length == 1
+                              ? selected[i]
+                              : null,
+                          border: const OutlineInputBorder()))),
+              if (fields[i].options.length > 1) ...[
+                const SizedBox(width: 8),
+                SizedBox(
+                    width: 105,
+                    child: picker('Unit', selected[i], fields[i].options,
+                        (v) => setState(() => selected[i] = v)))
+              ]
+            ])),
+      if (error != null)
+        Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text(error,
+                style: TextStyle(color: Theme.of(context).colorScheme.error))),
+      if (result.isNotEmpty)
+        Output(
+            result,
+            {
+              'title': widget.tool.title,
+              'values': List.of(values),
+              'units': List.of(selected),
+              if (widget.draft?['material'] != null)
+                'material': widget.draft!['material']
+            },
+            widget.draft?['project']),
+    ]);
+  }
+}
+
+class Output extends StatelessWidget {
+  final Results results;
+  final Draft data;
+  final String? project;
+  const Output(this.results, this.data, this.project, {super.key});
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final summary =
+        results.entries.map((e) => '${e.key}: ${e.value}').join('\n');
+    return Card(
+        margin: const EdgeInsets.only(top: 20, bottom: 24),
+        color: theme.colorScheme.primaryContainer,
+        child: Padding(
+            padding: const EdgeInsets.all(16),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              for (final item in results.entries) ...[
+                Text(item.key),
+                SelectableText(item.value,
+                    style: item.key == results.keys.first
+                        ? theme.textTheme.headlineSmall
+                        : theme.textTheme.titleMedium),
+                const SizedBox(height: 8)
+              ],
+              Wrap(children: [
+                FilledButton.icon(
+                    icon: const Icon(Icons.create_new_folder_outlined),
+                    label: const Text('Save to project'),
+                    onPressed: () => saveEntry(
+                        context, {...data, 'summary': summary}, project)),
+                TextButton.icon(
+                    icon: const Icon(Icons.copy),
+                    label: const Text('Copy'),
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: summary));
+                      if (context.mounted) notify(context, 'Results copied');
+                    })
+              ])
+            ])));
+  }
+}
+
+Future<void> saveEntry(
+    BuildContext context, Draft data, String? project) async {
+  try {
+    final names =
+        (await Projects.list()).map((e) => e['project'] as String).toSet();
+    if (!context.mounted) return;
+    String name = project ?? '';
+    final choice = await showDialog<String>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+            builder: (ctx, refresh) => AlertDialog(
+                    title: const Text('Save calculation'),
+                    scrollable: true,
+                    content: Column(mainAxisSize: MainAxisSize.min, children: [
+                      TextFormField(
+                          initialValue: project,
+                          autofocus: true,
+                          maxLength: 80,
+                          decoration:
+                              const InputDecoration(labelText: 'Project name'),
+                          onChanged: (s) => refresh(() => name = s.trim())),
+                      for (final n in names)
+                        ListTile(
+                            leading: const Icon(Icons.folder_outlined),
+                            title: Text(n),
+                            onTap: () => Navigator.pop(ctx, n))
+                    ]),
+                    actions: [
+                      TextButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          child: const Text('Cancel')),
+                      FilledButton(
+                          onPressed: name.isEmpty
+                              ? null
+                              : () => Navigator.pop(ctx, name),
+                          child: const Text('Save'))
+                    ])));
+    if (choice == null) return;
+    await Projects.save(choice, data);
+    if (context.mounted) notify(context, 'Saved to $choice');
+  } catch (_) {
+    if (context.mounted) notify(context, 'Unable to save on this device.');
+  }
+}
+
+Tool weightTool(Draft m) {
+  final linear = m['linear'] as bool;
+  return Tool(
+      m['name'],
+      'Materials',
+      '${m["name"]}\n${m["rate"]} lb/${linear ? "ft" : "ft²"} • estimated weight only',
+      [length, if (!linear) width, qty], (a) {
+    final lb = a.first * (linear ? 1 : a[1]) * a.last * (m['rate'] as num);
+    return {
+      'Estimated weight': '${fmt(lb)} lb',
+      'Metric': '${fmt(lb * pound)} kg'
+    };
+  });
+}
+
+class DataPage extends StatefulWidget {
+  final Future<dynamic> Function() loader;
+  const DataPage({super.key, this.loader = LocalData.materials});
+  @override
+  State<DataPage> createState() => _DataState();
+}
+
+class _DataState extends State<DataPage> {
+  String query = '';
+  late final items = load();
+  Future<List<Draft>> load() async {
+    final data = await widget.loader();
+    return [
+      for (final group in data['groups'])
+        for (final type in group['productTypes'])
+          for (final p in type['products'])
+            if (p['lbs_per_foot'] != null || p['lbs_per_square_foot'] != null)
+              {
+                'name': '${group["name"]} • ${type["name"]} • ${p["name"]}',
+                'linear': p['lbs_per_foot'] != null,
+                'rate': p['lbs_per_foot'] ?? p['lbs_per_square_foot']
+              }
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(children: [
+        Padding(
+            padding: const EdgeInsets.all(16),
+            child: TextField(
+                decoration: const InputDecoration(
+                    labelText: 'Search material, type or size',
+                    prefixIcon: Icon(Icons.search),
+                    border: OutlineInputBorder()),
+                onChanged: (v) => setState(() => query = v))),
+        Expanded(
+            child: FutureBuilder<List<Draft>>(
+                future: items,
+                builder: (context, s) {
+                  if (s.hasError) {
+                    return const Text('Unable to open the material catalog.');
+                  }
+                  if (!s.hasData) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  final rows =
+                      s.data!.where((m) => matches(m['name'], query)).toList();
+                  return ListView.builder(
+                      itemCount: rows.length + 1,
+                      itemBuilder: (context, i) {
+                        if (i == 0) {
+                          return Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 16),
+                              child: Text(
+                                  '${rows.length} materials with weight data'));
+                        }
+                        final m = rows[i - 1];
+                        return ListTile(
+                            title: Text(m['name']),
+                            subtitle: Text(
+                                '${m["rate"]} lb/${m["linear"] ? "ft" : "ft²"}'),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () => showPage(
+                                context,
+                                'Material weight',
+                                Worksheet(weightTool(m),
+                                    draft: {'material': m})));
+                      });
+                }))
+      ]);
+}
+
+class ProjectPage extends StatefulWidget {
+  const ProjectPage({super.key});
+  @override
+  State<ProjectPage> createState() => _ProjectState();
+}
+
+class _ProjectState extends State<ProjectPage> {
+  late Future<List<Draft>> items = Projects.list();
+  Future<void> reopen(Draft d) async {
+    if (d['kind'] != null) {
+      await showPage(context, 'Convert', ConvertPage(draft: d));
+    } else {
+      final tool = d['material'] != null
+          ? weightTool(d['material'])
+          : tools.where((t) => t.title == d['title']).firstOrNull;
+      if (tool == null) {
+        notify(context, 'This tool is unavailable.');
+        return;
+      }
+      await showPage(
+          context,
+          d['material'] != null ? 'Material weight' : tool.title,
+          Worksheet(tool, draft: d));
+    }
+    if (mounted) setState(() => items = Projects.list());
+  }
+
+  Future<void> remove(Draft d) async {
+    final yes = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+                title: const Text('Delete this calculation?'),
+                content: Text(d['title']),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('Cancel')),
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: const Text('Delete'))
+                ]));
+    if (yes != true) return;
+    try {
+      await Projects.remove(d['id']);
+      if (mounted) setState(() => items = Projects.list());
+    } catch (_) {
+      if (mounted) notify(context, 'Could not delete calculation.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<Draft>>(
+      future: items,
+      builder: (context, s) {
+        if (s.hasError) {
+          return const Center(child: Text('Unable to open local projects.'));
+        }
+        if (!s.hasData) return const Center(child: CircularProgressIndicator());
+        if (s.data!.isEmpty) {
+          return const Center(
+              child: Text('Use “Save to project” below a result.'));
+        }
+        final rows = s.data!;
+        return ListView.builder(
+            itemCount: rows.length,
+            itemBuilder: (context, i) {
+              final d = rows[i];
+              return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (i == 0 || rows[i - 1]['project'] != d['project'])
+                      Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Text(d['project'],
+                              style: Theme.of(context).textTheme.titleLarge)),
+                    ListTile(
+                        title: Text(d['title']),
+                        subtitle: Text(d['summary']),
+                        trailing: IconButton(
+                            tooltip: 'Delete calculation',
+                            icon: const Icon(Icons.delete_outline),
+                            onPressed: () => remove(d)),
+                        onTap: () => reopen(d))
+                  ]);
+            });
+      });
+}
