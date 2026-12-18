@@ -1,23 +1,14 @@
-# Upload and build EngrCalc_v1
+# Build and release EngrCalc
 
-The repository is private. The starter source is supplied as the archive `EngrCalc_v1_cloud_build.zip`.
+The source lives in `extracted/EngrCalc_v1`. The original ZIP is a historical snapshot. Edit the extracted project directly. Source and workflow artifacts in this public repository are visible to others.
 
-## Upload from Android
+Pushes affecting the app on main and pull requests run analysis and tests. The `EngrCalc-test-only` artifact uses Flutter's temporary signing identity. Never distribute it as an official update.
 
-1. Download the archive from the ChatGPT conversation to your phone.
-2. Open this repository on GitHub: https://github.com/Usirname7/EngrCalc_v1
-3. Choose **Add file** → **Upload files**.
-4. Select `EngrCalc_v1_cloud_build.zip` from Downloads and upload it to the repository root (do not rename it).
-5. Commit the upload to the `main` branch.
+## One-time production setup
 
-The GitHub Actions workflow at `.github/workflows/android-release.yml` extracts the archive in its cloud runner, sets up Java and Flutter, generates Android platform files, runs `flutter analyze` and `flutter test`, builds a release APK, and stores the APK as a workflow artifact.
+1. Confirm the installed application ID and signing certificate for any existing users. An APK signed with a different key cannot update those installations. Recover the original key if possible. Back up user data before any reinstall.
+2. In GitHub create a protected `production` environment restricted to main. Require review where available. Store the base64-encoded keystore as `ENGRCALC_KEYSTORE_BASE64` and the passwords as `ENGRCALC_STORE_PASSWORD` and `ENGRCALC_KEY_PASSWORD` in environment secrets. Base64 alone offers no secrecy.
+3. Set environment variables `ENGRCALC_KEY_ALIAS` and `ENGRCALC_CERT_SHA256` from your trusted key. See [release security](RELEASE_SECURITY.md). Never put private signing material in source or chat.
+4. Review the main branch revision and run the Android release workflow manually as the repository owner with **publish** selected. The production job verifies the certificate and package before publishing the APK and checksum. Publish the trusted certificate fingerprint separately.
 
-## Download the APK
-
-After the upload commit:
-1. Open the repository's **Actions** tab.
-2. Open the **Android release build** run.
-3. Wait for the build to finish.
-4. Download the `EngrCalc_v1-release-apk` artifact and extract `app-release.apk`.
-
-A successful build is not the same as a production-ready release. This starter is an early clean-room implementation; remaining calculator modules, searchable data integration, broader formula validation, licensing review, and release signing still need work. The workflow currently creates an unsigned-by-owner testing build; configure a private signing key in GitHub Actions secrets before public distribution.
+Existing debug-signed releases may have used ephemeral keys. Check upgrade compatibility before announcing a release. Keep the workflow run number above every previously distributed Android version code.

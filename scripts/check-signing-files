@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+"""Reject common signing material in the Git index. Never print file contents."""
+import os
+from pathlib import PurePosixPath
+import subprocess
+import sys
+
+names = subprocess.check_output(["git", "ls-files", "--cached", "-z"]).split(b"\0")
+suspect = set()
+for name in names:
+    if not name:
+        continue
+    path = PurePosixPath(os.fsdecode(name))
+    if path.name.lower().endswith((".jks", ".keystore", ".p12", ".pfx", ".pk8", ".key",
+                                   ".keystore.base64", ".keystore.b64", ".p12.base64")) or (
+            path.name.lower() in {"key.properties", "keystore.properties", "keystore.b64"}):
+        suspect.add(name)
+
+# Only filenames are returned, including for a PEM block embedded in a source file.
+matches = subprocess.run(["git", "grep", "--cached", "-IlzE", "-e",
+                          r"-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY-----", "--"],
+                         stdout=subprocess.PIPE)
+if matches.returncode not in (0, 1):
+    sys.exit("Unable to inspect staged content")
+suspect.update(filter(None, matches.stdout.split(b"\0")))
+if suspect:
+    for name in sorted(suspect):
+        print("Check staged signing material:", repr(os.fsdecode(name)), file=sys.stderr)
+    sys.exit("Keep private signing keys outside the repository.")

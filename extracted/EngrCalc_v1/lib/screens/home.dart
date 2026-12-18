@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../core/math_engine.dart';
 import '../services/local_data.dart';
 
@@ -9,12 +10,44 @@ class Home extends StatefulWidget {
 }
 
 class _HomeState extends State<Home> {
+  Future<void> _openSupport() async {
+    try {
+      if (await launchUrl(Uri.parse('https://ko-fi.com/breve777'),
+          mode: LaunchMode.externalApplication)) {
+        return;
+      }
+    } on Exception {
+      // Provide the address even when the device has no browser.
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('Couldn’t open Ko-fi. Visit ko-fi.com/breve777 in your browser.'),
+    ));
+  }
+
   int tab = 0;
   final pages = const [CalcPage(), ConvertPage(), ToolsPage(), DataPage()];
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('EngrCalc_v1')),
+    appBar: AppBar(
+      title: const Text('EngrCalc_v1'),
+      actions: [
+        PopupMenuButton<String>(
+          onSelected: (_) => _openSupport(),
+          itemBuilder: (_) => const [
+            PopupMenuItem(
+              value: 'support',
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text('Support EngrCalc on Ko-fi'),
+                subtitle: Text('Optional donation. All features are free. Opens your browser.'),
+              ),
+            ),
+          ],
+        ),
+      ],
+    ),
     body: pages[tab],
     bottomNavigationBar: NavigationBar(
       selectedIndex: tab,
@@ -48,11 +81,7 @@ class _CalcPageState extends State<CalcPage> {
   @override
   void dispose() { first.dispose(); second.dispose(); super.dispose(); }
 
-  double _measurementInches(String raw) {
-    final value = MathEngine.number(raw);
-    final explicit = RegExp(r"""('|\"|\bft\b|\bin\b)""", caseSensitive: false).hasMatch(raw);
-    return explicit ? value : MathEngine.toInches(value, sourceUnit);
-  }
+  double _measurementInches(String raw) => MathEngine.measurement(raw, sourceUnit);
 
   void append(String value) {
     setState(() {
@@ -64,7 +93,7 @@ class _CalcPageState extends State<CalcPage> {
         text: text.replaceRange(start, end, value),
         selection: TextSelection.collapsed(offset: start + value.length),
       );
-      error = null;
+      error = null; result = ''; resultValue = null;
     });
   }
 
@@ -79,7 +108,7 @@ class _CalcPageState extends State<CalcPage> {
         text: text.replaceRange(from, end, ''),
         selection: TextSelection.collapsed(offset: from),
       );
-      error = null;
+      error = null; result = ''; resultValue = null;
     });
   }
 
@@ -111,10 +140,10 @@ class _CalcPageState extends State<CalcPage> {
       result = MathEngine.fmt(value, 6);
     } else if (MathEngine.isAreaOperation(operation)) {
       final factor = MathEngine.lengthToInches[displayUnit]!;
-      result = '${MathEngine.fmt(value / (factor * factor), 4)} ${displayUnit}²';
+      result = '${MathEngine.fmt(value / (factor * factor), 4)} $displayUnit²';
     } else {
       final converted = MathEngine.length(value, 'in', displayUnit);
-      result = '${MathEngine.fmt(converted, 4)} ${displayUnit}\n${MathEngine.feetInches(value)}';
+      result = '${MathEngine.fmt(converted, 4)} $displayUnit\n${MathEngine.feetInches(value)}';
     }
   }
 
@@ -138,19 +167,19 @@ class _CalcPageState extends State<CalcPage> {
         style: TextStyle(color: colors.onSurfaceVariant)),
       const SizedBox(height: 16),
       DropdownButtonFormField<String>(
-        value: sourceUnit,
+        initialValue: sourceUnit,
         decoration: const InputDecoration(labelText: 'Default input unit', border: OutlineInputBorder()),
         items: units.map((u) => DropdownMenuItem(value: u, child: Text(u))).toList(),
-        onChanged: (u) => setState(() { if (u != null) { sourceUnit = u; if (resultValue != null) _updateDisplay(); } }),
+        onChanged: (u) => setState(() { if (u != null) { sourceUnit = u; error = null; result = ''; resultValue = null; } }),
       ),
       const SizedBox(height: 12),
       TextField(controller: first, readOnly: true, onTap: () => setState(() => active = first),
         decoration: InputDecoration(labelText: 'Measurement 1', border: const OutlineInputBorder(),
-          filled: active == first, fillColor: active == first ? colors.primaryContainer.withOpacity(0.3) : null,
+          filled: active == first, fillColor: active == first ? colors.primaryContainer.withValues(alpha: 0.3) : null,
           suffixIcon: IconButton(icon: const Icon(Icons.clear), onPressed: () => setState(() { first.clear(); result = ''; resultValue = null; })))),
       const SizedBox(height: 12),
       DropdownButtonFormField<String>(
-        value: operation, isExpanded: true,
+        initialValue: operation, isExpanded: true,
         decoration: const InputDecoration(labelText: 'Operation', border: OutlineInputBorder()),
         items: operations.map((op) => DropdownMenuItem(value: op, child: Text(op))).toList(),
         onChanged: (op) => setState(() { if (op != null) { operation = op; result = ''; resultValue = null; error = null; } }),
@@ -159,7 +188,7 @@ class _CalcPageState extends State<CalcPage> {
       TextField(controller: second, readOnly: true, onTap: () => setState(() => active = second),
         decoration: InputDecoration(labelText: operation.endsWith('number') ? 'Number (no unit)' : 'Measurement 2',
           border: const OutlineInputBorder(), filled: active == second,
-          fillColor: active == second ? colors.primaryContainer.withOpacity(0.3) : null,
+          fillColor: active == second ? colors.primaryContainer.withValues(alpha: 0.3) : null,
           suffixIcon: IconButton(icon: const Icon(Icons.clear), onPressed: () => setState(() { second.clear(); result = ''; resultValue = null; })))),
       const SizedBox(height: 14),
       Row(children: [key('7', () => append('7')), key('8', () => append('8')), key('9', () => append('9')), key('⌫', backspace)]),
@@ -171,7 +200,7 @@ class _CalcPageState extends State<CalcPage> {
       const SizedBox(height: 18),
       if (resultValue != null && !MathEngine.isDimensionlessOperation(operation))
         DropdownButtonFormField<String>(
-          value: displayUnit,
+          initialValue: displayUnit,
           decoration: const InputDecoration(labelText: 'Show result in', border: OutlineInputBorder()),
           items: units.map((u) => DropdownMenuItem(value: u, child: Text(u))).toList(),
           onChanged: (u) => setState(() { if (u != null) { displayUnit = u; _updateDisplay(); } }),
@@ -206,10 +235,10 @@ class _ConvertPageState extends State<ConvertPage> {
   @override
   Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(16), children: [
     const Text('Length conversion', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-    TextField(controller: value, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Value')),
-    DropdownButtonFormField<String>(initialValue: from, items: units.map((u) => DropdownMenuItem(value: u, child: Text(u))).toList(), onChanged: (u) => setState(() => from = u!)),
-    DropdownButtonFormField<String>(initialValue: to, items: units.map((u) => DropdownMenuItem(value: u, child: Text(u))).toList(), onChanged: (u) => setState(() => to = u!)),
-    FilledButton(onPressed: () { try { setState(() => output = '${MathEngine.fmt(MathEngine.length(MathEngine.number(value.text), from, to), 8)} $to'); } catch (e) { setState(() => output = e.toString()); } }, child: const Text('Convert')),
+    TextField(controller: value, onChanged: (_) { if (output.isNotEmpty) setState(() => output = ''); }, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Value')),
+    DropdownButtonFormField<String>(initialValue: from, items: units.map((u) => DropdownMenuItem(value: u, child: Text(u))).toList(), onChanged: (u) => setState(() { from = u!; output = ''; })),
+    DropdownButtonFormField<String>(initialValue: to, items: units.map((u) => DropdownMenuItem(value: u, child: Text(u))).toList(), onChanged: (u) => setState(() { to = u!; output = ''; })),
+    FilledButton(onPressed: () { try { setState(() => output = '${MathEngine.fmt(MathEngine.measurement(value.text, from, to), 8)} $to'); } catch (e) { setState(() => output = e.toString()); } }, child: const Text('Convert')),
     SelectableText(output, style: const TextStyle(fontSize: 22)),
   ]);
 }
@@ -222,13 +251,25 @@ class ToolsPage extends StatefulWidget {
 class _ToolsPageState extends State<ToolsPage> {
   final a = TextEditingController(), b = TextEditingController(), c = TextEditingController();
   String tool = 'Concrete volume (yd³)', output = '';
-  static const tools = ['Concrete volume (yd³)', 'Board feet', 'Cylinder volume', 'Ohm voltage', 'Ohm current', 'Ohm resistance', 'Electrical power', 'Slope percent'];
   @override
   void dispose() { a.dispose(); b.dispose(); c.dispose(); super.dispose(); }
+  static const fields = {
+    'Concrete volume (yd³)': ['Length (ft)', 'Width (ft)', 'Thickness (in)'],
+    'Board feet': ['Thickness (in)', 'Width (in)', 'Length (in)'],
+    'Cylinder volume': ['Diameter (in)', 'Length (in)'],
+    'Ohm voltage': ['Current (A)', 'Resistance (Ω)'],
+    'Ohm current': ['Voltage (V)', 'Resistance (Ω)'],
+    'Ohm resistance': ['Voltage (V)', 'Current (A)'],
+    'Electrical power': ['Voltage (V)', 'Current (A)'],
+    'Slope percent': ['Rise (in)', 'Run (in)'],
+  };
+  List<String> get labels => fields[tool]!;
   void calculate() {
     try {
-      final x = MathEngine.number(a.text), y = MathEngine.number(b.text);
-      final z = c.text.trim().isEmpty ? 0.0 : MathEngine.number(c.text);
+      final concrete = tool == 'Concrete volume (yd³)';
+      final x = concrete ? MathEngine.measurement(a.text, 'ft', 'ft') : MathEngine.number(a.text);
+      final y = concrete ? MathEngine.measurement(b.text, 'ft', 'ft') : MathEngine.number(b.text);
+      final z = labels.length == 3 ? MathEngine.number(c.text) : 0.0;
       final result = switch (tool) {
         'Concrete volume (yd³)' => MathEngine.concreteYards(x, y, z),
         'Board feet' => MathEngine.boardFeet(x, y, z),
@@ -238,7 +279,7 @@ class _ToolsPageState extends State<ToolsPage> {
         'Ohm resistance' => MathEngine.ohms(x, y),
         'Electrical power' => MathEngine.power(x, y),
         'Slope percent' => MathEngine.slope(x, y),
-        _ => 0.0,
+        _ => throw const FormatException('Unknown tool'),
       };
       setState(() => output = MathEngine.fmt(result) + (tool == 'Concrete volume (yd³)' ? ' yd³' : tool == 'Board feet' ? ' bd ft' : tool == 'Slope percent' ? '%' : ''));
     } catch (e) { setState(() => output = e.toString()); }
@@ -246,10 +287,10 @@ class _ToolsPageState extends State<ToolsPage> {
   @override
   Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(16), children: [
     const Text('Engineering tools', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-    DropdownButtonFormField<String>(initialValue: tool, isExpanded: true, items: tools.map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(), onChanged: (t) => setState(() => tool = t!)),
-    TextField(controller: a, decoration: const InputDecoration(labelText: 'Input A')),
-    TextField(controller: b, decoration: const InputDecoration(labelText: 'Input B')),
-    TextField(controller: c, decoration: const InputDecoration(labelText: 'Input C (if needed)')),
+    DropdownButtonFormField<String>(initialValue: tool, isExpanded: true, items: fields.keys.map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(), onChanged: (t) => setState(() { tool = t!; output = ""; a.clear(); b.clear(); c.clear(); })),
+    for (var i = 0; i < labels.length; i++)
+      TextField(controller: [a, b, c][i], decoration: InputDecoration(labelText: labels[i]),
+        onChanged: (_) { if (output.isNotEmpty) setState(() => output = ''); }),
     FilledButton(onPressed: calculate, child: const Text('Calculate')),
     SelectableText(output, style: const TextStyle(fontSize: 22)),
     const Text('Confirm units and assumptions. Do not use as a substitute for code-compliant engineering review.'),
@@ -265,8 +306,8 @@ class _DataPageState extends State<DataPage> {
   String status = 'Local reference databases are bundled with the app.';
   dynamic data;
   Future<void> load() async {
-    try { final loaded = await LocalData.materials(); setState(() { data = loaded; status = 'Material data loaded.'; }); }
-    catch (e) { setState(() => status = 'Could not load material data: $e'); }
+    try { final loaded = await LocalData.materials(); if (!mounted) return; setState(() { data = loaded; status = 'Material data loaded.'; }); }
+    catch (e) { if (!mounted) return; setState(() => status = 'Could not load material data: $e'); }
   }
   @override
   Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(16), children: [

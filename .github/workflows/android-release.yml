@@ -6,24 +6,33 @@ on:
     paths:
       - 'extracted/EngrCalc_v1/**'
       - '.github/workflows/android-release.yml'
+  pull_request:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Sign and publish an official APK
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   test-and-build:
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 scripts/check-signing-files
       - name: Set up Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@ad2b38190b15e4d6bdf0c97fb4fca8412226d287
         with:
           distribution: temurin
           java-version: '17'
       - name: Set up Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@835556bdbcaad4a6dc140fd68af2662b10a53df4
         with:
           channel: stable
           cache: true
@@ -47,20 +56,51 @@ jobs:
         run: flutter test
       - name: Build standalone release APK
         working-directory: extracted/EngrCalc_v1
-        run: flutter build apk --release
+        run: flutter build apk --release --build-number=${{ github.run_number }}
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: EngrCalc_v1-release-apk
+          name: EngrCalc-test-only
           path: extracted/EngrCalc_v1/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 30
-      - name: Publish APK on GitHub Releases
+
+  publish:
+    needs: test-and-build
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' && github.repository == 'Usirname7/EngrCalc_v1' && github.actor == 'Usirname7'
+    environment: production
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: EngrCalc-test-only
+          path: incoming
+      - name: Sign and verify the expected package and certificate
+        env:
+          KEYSTORE: ${{ secrets.ENGRCALC_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ENGRCALC_STORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.ENGRCALC_KEY_PASSWORD }}
+          SIGN_ALIAS: ${{ vars.ENGRCALC_KEY_ALIAS }}
+          CERT: ${{ vars.ENGRCALC_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          export PATH="$tools:$PATH"
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE" | base64 -d > "$key"
+          unset KEYSTORE
+          apksigner sign --ks "$key" --ks-key-alias "$SIGN_ALIAS" --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --out EngrCalc.apk incoming/app-release.apk
+          unset STORE_PASS KEY_PASS
+          bash scripts/verify-release.sh EngrCalc.apk com.engrcalc.engr_calc_v1 "$CERT" > EngrCalc.apk.sha256
+      - name: Publish verified release
         env:
           GH_TOKEN: ${{ github.token }}
-          APK_PATH: extracted/EngrCalc_v1/build/app/outputs/flutter-apk/app-release.apk
-          TAG: v0.1.${{ github.run_number }}
-        run: |
-          gh release create "$TAG" "$APK_PATH" \
-            --title "EngrCalc_v1 $TAG" \
-            --notes "Android APK built by GitHub Actions after Dart analysis and formula tests passed."
+        run: gh release create "v0.1.$GITHUB_RUN_NUMBER" EngrCalc.apk EngrCalc.apk.sha256 --target "$GITHUB_SHA" --generate-notes

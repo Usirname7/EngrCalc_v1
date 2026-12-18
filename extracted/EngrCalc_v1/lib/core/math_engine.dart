@@ -14,7 +14,7 @@ class MathEngine {
         final n = double.parse(mixed.group(2)!);
         final d = double.parse(mixed.group(3)!);
         if (d == 0) throw const FormatException('Zero denominator');
-        return whole < 0 ? whole - n / d : whole + n / d;
+        return whole.isNegative ? whole - n / d : whole + n / d;
       }
       final fraction = RegExp(r'^([+-]?\d+)\s*/\s*(\d+)$').firstMatch(cleaned);
       if (fraction != null) {
@@ -33,10 +33,15 @@ class MathEngine {
       final remainder = feet.group(2)!.trim();
       if (remainder.isEmpty) return wholeFeet * 12;
       final inches = parsePart(remainder);
-      return wholeFeet < 0 ? wholeFeet * 12 - inches.abs() : wholeFeet * 12 + inches;
+      return wholeFeet.isNegative ? wholeFeet * 12 - inches.abs() : wholeFeet * 12 + inches;
     }
-    if (RegExp(r'(?:"|\bin\b)').hasMatch(s)) return parsePart(s);
     return parsePart(s);
+  }
+
+  // Explicit feet/inches override the dropdown. Bare values use its unit.
+  static double measurement(String raw, String from, [String to = 'in']) {
+    final explicit = RegExp(r"""['"′″]|ft|in""", caseSensitive: false).hasMatch(raw);
+    return length(number(raw), explicit ? 'in' : from, to);
   }
 
   static String fmt(double value, [int places = 4]) =>
@@ -58,7 +63,7 @@ class MathEngine {
 
   static const Map<String, double> lengthToInches = {
     'in': 1.0, 'ft': 12.0, 'yd': 36.0,
-    'mm': 0.0393701, 'cm': 0.393701, 'm': 39.3701, 'km': 39370.1,
+    'mm': 1 / 25.4, 'cm': 10 / 25.4, 'm': 1000 / 25.4, 'km': 1000000 / 25.4,
   };
 
   static double length(double value, String from, String to) {
@@ -95,7 +100,7 @@ class MathEngine {
   static bool isDimensionlessOperation(String operation) =>
       operation == '÷ dimension';
 
-  // Engineering-tool calculations. Dimensional inputs for these tools are inches.
+  // Engineering-tool calculations. Concrete uses feet × feet × inches. Cylinder inputs use inches.
   // Board feet: thickness, width, and length are all entered in inches.
   static double boardFeet(double thickness, double width, double length) =>
       thickness * width * length / 144.0;

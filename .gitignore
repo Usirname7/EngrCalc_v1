@@ -1,0 +1,11 @@
+
+# Private Android signing material
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pk8
+*.key
+key.properties
+local.properties
+*.keystore.base64

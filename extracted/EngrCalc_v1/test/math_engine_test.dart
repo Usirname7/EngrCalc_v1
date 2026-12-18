@@ -2,6 +2,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:engr_calc_v1/core/math_engine.dart';
 
 void main() {
+  test('explicit dimensions convert exactly once', () {
+    expect(MathEngine.measurement('5ft', 'ft'), 60);
+    expect(MathEngine.measurement('5 ft', 'ft'), 60);
+    expect(MathEngine.measurement('5', 'ft'), 60);
+    expect(MathEngine.measurement('120″', 'ft', 'ft'), 10);
+    expect(MathEngine.measurement('25.4', 'mm'), closeTo(1, 1e-12));
+    expect(MathEngine.number('-0 1/2'), -.5);
+    expect(MathEngine.number('-0′ 6″'), -6);
+    expect(() => MathEngine.number(''), throwsFormatException);
+  });
   group('measurement parser', () {
     test('parses decimals, simple fractions and mixed fractions', () {
       expect(MathEngine.number('3.5'), 3.5);
